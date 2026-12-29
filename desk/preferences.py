@@ -50,9 +50,14 @@ class Preferences:
         return default
 
     def set(self, name, value, global_=False):
+        self.set_many({name: value}, global_)
+
+    def set_many(self, values, global_=False):
+        """Commit one organization action as a single transaction."""
         with self.db:
-            self.db.execute("INSERT OR REPLACE INTO settings VALUES (?,?,?)",
-                            ("all" if global_ else self.space, name, json.dumps(value, ensure_ascii=False)))
+            self.db.executemany("INSERT OR REPLACE INTO settings VALUES (?,?,?)",
+                                [("all" if global_ else self.space, name, json.dumps(value, ensure_ascii=False))
+                                 for name,value in values.items()])
 
     def toggle(self, name, key):
         items = self.get(name, [])

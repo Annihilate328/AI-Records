@@ -2,12 +2,12 @@
 from pathlib import Path
 import hashlib,os,subprocess
 base=Path(__file__).resolve().parents[1]
-dest=base/"release/v163"
+dest=base/"release/v164"
 work=base/"build/setup"
 work.mkdir(exist_ok=True,parents=True)
 desktop=dest/"AI知识库.exe"
 remove=work/"Uninstall.exe"
-setup=dest/"AI-Records-Setup-v1.6.3-Windows-x64.exe"
+setup=dest/"AI-Records-Setup-v1.6.4-Windows-x64.exe"
 def sha(p):
     return hashlib.sha256(p.read_bytes()).hexdigest()
 

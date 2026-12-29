@@ -362,6 +362,32 @@ def run(app, output):
                   "[ ] 阅读第七章" in old.path.read_text("utf8"))
             from desk import trash, trash_ui
             chain = w.shelf.groups[old.topic_id]
+            from desk.organize import Organizer, RecordForm
+            w.prefs.set("projects",{"读书":[]})
+            w.open_project("读书")
+            check("empty project",not w.matches and w.start.text()=="加入资料" and w.add_members.isEnabled())
+            picker = Organizer(w,"add","读书")
+            picker.mark(True)
+            picker.apply_button.click()
+            check("add project member",len(w.matches)==1 and w.pane.doc.version==2 and w.remove_members.isEnabled())
+            form = RecordForm(w,w.pane.doc)
+            form.new_name.setText("学习")
+            form.tags.setText("课程")
+            form.favorite.setChecked(True)
+            form.apply_button.click()
+            check("organize record",w.projects()["学习"]==[old.topic_id] and old.topic_id in w.prefs.get("starred",[])
+                  and w.extra_tags[old.topic_id]==["课程"])
+            picker = Organizer(w,"remove","读书")
+            picker.mark(True)
+            picker.apply_button.click()
+            check("remove from one group",not w.matches and w.projects()["学习"]==[old.topic_id]
+                  and len(w.shelf.docs)==2 and not trash.batches(tasks))
+            w.open_project("学习")
+            picker = Organizer(w,"batch")
+            picker.operation.setCurrentIndex(picker.operation.findData("unstar"))
+            picker.mark(True)
+            picker.apply_button.click()
+            check("batch organize",old.topic_id not in w.prefs.get("starred",[]))
             check("recycle menu", bool(trash_ui.entries(w, w.pane.doc)))
             before = {d.path:d.path.read_bytes() for d in chain}
             key = trash.recycle(tasks,chain)

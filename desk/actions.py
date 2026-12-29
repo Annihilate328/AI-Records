@@ -119,11 +119,14 @@ def note_menu(w):
     if local(doc) and not doc.portable:
         add(menu, "导出正文为 Markdown", "import", w.export)
     menu.addSeparator()
+    add(menu, "整理资料…", "tag", w.edit_record)
+    if w.project:
+        add(menu, "移出当前专题", "folder", lambda key=w.project: w.project_toggle(key,doc,False))
     projects = menu.addMenu(icon("folder", w.dark), "加入专题")
     add(projects, "新建专题并加入…", "add", w.add_project)
     for name, ids in w.projects().items():
         add(projects, ("从专题移除    " if doc.topic_id in ids else "加入    ")+name,
-            "folder", lambda key=name: w.project_toggle(key))
+            "folder", lambda key=name,add=doc.topic_id not in ids: w.project_toggle(key,doc,add))
     add(menu, "管理标签…", "tag", lambda: manage_tags(w, doc))
     from desk import trash_ui
     if not w.demo:

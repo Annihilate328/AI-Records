@@ -109,6 +109,8 @@ QLabel {background:transparent;border:0px;}
 QFrame {border:0px;}
 #bar {border-bottom:1px solid @border;}
 #rail,#railContents,#railScroll,#railScroll>QWidget>QWidget {background:@rail;}
+#projectRow {background:@rail;}
+#projectBar QPushButton {padding:6px 5px;}
 #railFoot {background:@rail;border-top:1px solid @border;}
 #brand {font-size:19px;font-weight:700;}
 #heading {font-size:25px;font-weight:650;}

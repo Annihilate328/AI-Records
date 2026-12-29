@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QInputDialo
                                QSplitter, QStackedWidget)
 
 from check_context import Refused, codex_home, regular
-from desk import trash_ui, actions, exports, files11
+from desk import organize, trash_ui, actions, exports, files11
 from desk.editor import Editor, tell
 from desk.home import Home
 from desk.importer import Importer, dropped_file, prompt
@@ -201,6 +201,17 @@ class Window(QMainWindow):
         self.order.activated.connect(lambda: self.list_notes())
         row.addWidget(self.order)
         top.addWidget(block)
+        self.project_bar, row = box(True,name="projectBar",space=4)
+        self.add_members = btn("加入资料",lambda:self.organize("add", self.project))
+        self.remove_members = btn("移出资料",lambda:self.organize("remove", self.project))
+        self.remove_members.setToolTip("从当前专题移出，保留原件")
+        self.project_actions = btn("管理 ▾",lambda:self.project_menu(self.project_actions,self.project),"flat")
+        self.project_actions.setAccessibleName("专题管理")
+        self.project_actions.setToolTip("重命名或删除专题")
+        row.addWidget(self.add_members,1)
+        row.addWidget(self.remove_members,1)
+        row.addWidget(self.project_actions)
+        top.addWidget(self.project_bar)
         self.conditions, row = box(True, space=4)
         self.count = label("", "meta")
         row.addWidget(self.count)
@@ -226,6 +237,13 @@ class Window(QMainWindow):
         self.notes.customContextMenuRequested.connect(self.context_menu)
         self.notes.setToolTip("右键可复制、导出或整理当前资料")
         col.addWidget(self.notes, 1)
+        self.organize_bar, row = box(True, margins=(16,5,12,7))
+        self.result_count = label("", "meta")
+        self.batch_btn = btn("批量整理…",lambda:self.organize("batch",self.project),"flat")
+        self.batch_btn.setToolTip("批量管理专题、收藏和本机标签")
+        row.addWidget(self.result_count,1)
+        row.addWidget(self.batch_btn)
+        col.addWidget(self.organize_bar)
         self.split.addWidget(self.middle)
 
     def projects(self):
@@ -275,8 +293,25 @@ class Window(QMainWindow):
             link("回收站", "folder", False, lambda: trash_ui.manage(self))
         header("我的专题")
         for key in self.projects():
-            link(key, "folder", self.project==key, lambda x=key: self.filter("",x))
-        link("新建专题", "add", False, self.add_project)
+            frame, row = box(True,name="projectRow",space=1)
+            entry = btn("  "+key.replace("&","&&"),lambda name=key:self.open_project(name),
+                        "navCurrent" if self.project==key else "nav")
+            entry.setIcon(icon("folder",self.dark,selected=self.project==key))
+            entry.setFixedHeight(35)
+            entry.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+            entry.setToolTip(escape(key))
+            more = btn("",name="flat")
+            more.setIcon(icon("more",self.dark))
+            more.setFixedWidth(28)
+            more.setAccessibleName("管理专题 "+key)
+            more.setToolTip("加入、移出资料，重命名或删除专题")
+            more.clicked.connect(lambda _, anchor=more,name=key:self.project_menu(anchor,name))
+            entry.setContextMenuPolicy(Qt.CustomContextMenu)
+            entry.customContextMenuRequested.connect(lambda _, anchor=entry,name=key:self.project_menu(anchor,name))
+            row.addWidget(entry,1)
+            row.addWidget(more)
+            self.nav.addWidget(frame)
+        link("新建专题", "add", False, self.create_project)
         self.nav.addStretch()
 
     def toggle_filters(self):
@@ -289,7 +324,7 @@ class Window(QMainWindow):
         self.tags.clear()
         self.folder.setCurrentIndex(0)
         self.latest.setChecked(False)
-        self.mode = self.project = ""
+        self.mode = ""
         self.filters_open = False
         self.list_notes()
 
@@ -298,6 +333,7 @@ class Window(QMainWindow):
         self.conditions.setVisible(bool(self.query.text() or has_filters or self.latest.isChecked() or self.filters_open))
         self.reset_filters.setVisible(has_filters)
         self.count.setText(f"{len(self.matches)} 条")
+        self.result_count.setVisible(self.conditions.isHidden())
         self.count.setToolTip("  ".join(sorted(self.tags)))
 
     def load(self, root, demo=False, *, startup=False):
@@ -334,7 +370,7 @@ class Window(QMainWindow):
         self.size_px = max(12,min(24,self.prefs.get("size",16,True)))
         if not demo:
             self.previous = root
-        self.setWindowTitle("知识资料库   ·   "+("示例库" if demo else str(root))+"   |   V1.6.3")
+        self.setWindowTitle("知识资料库   ·   "+("示例库" if demo else str(root))+"   |   V1.6.4")
         self.filters_open = False
         self.nav_state = None
         self.demo_badge.setVisible(demo)
@@ -487,7 +523,8 @@ class Window(QMainWindow):
         old = self.pane.doc if keep else None
         self.pane.doc = None
         favorites = self.prefs.get("starred", [])
-        topics = self.projects().get(self.project) if self.project else favorites if self.mode=="收藏" else None
+        projects = self.projects()
+        topics = projects.get(self.project,[]) if self.project else favorites if self.mode=="收藏" else None
         recent = self.prefs.get("recent", {}) if self.mode=="最近阅读" else None
         self.order.setEnabled(recent is None)
         try:
@@ -503,6 +540,12 @@ class Window(QMainWindow):
         self.order.setVisible(recent is None)
         self.navigation()
         self.matches = matches
+        self.project_bar.setVisible(self.project in projects)
+        members = set(topics or ()) & self.shelf.groups.keys() if self.project else set()
+        self.add_members.setEnabled(len(members)<len(self.shelf.groups))
+        self.remove_members.setEnabled(bool(members))
+        self.organize_bar.setVisible(bool(matches))
+        self.result_count.setText(f"{len(matches)} 条资料")
         self.update_conditions()
         wanted = target or old
         row = next((i for i, d in enumerate(matches) if d.topic_id == wanted.topic_id), 0) if wanted else 0
@@ -571,14 +614,23 @@ class Window(QMainWindow):
         self.pages.setCurrentIndex(1)
         self.stale = stale
         self.statusBar().clearMessage()
-        self.samples.setVisible(not self.demo)
+        self.samples.setVisible(not self.demo and not self.project)
         if stale:
             title, body, action = "原件发生了变化", "请刷新资料库后再打开，未写入任何更改。", "刷新"
+        elif self.project and self.project not in self.projects():
+            title,body,action = "专题已改名或删除","请从侧栏重新选择专题。","查看全部资料"
+        elif self.project and self.shelf.groups:
+            if self.project_empty():
+                title,body,action = "专题里还没有资料","从资料库中挑选已有资料。一条资料可以同时加入多个专题。","加入资料"
+            else:
+                title,body,action = "专题中没有匹配的资料","清除搜索和筛选后，查看此专题中的全部资料。","查看整个专题"
         elif self.mode == "最近阅读" and not self.prefs.get("recent", {}):
             if self.prefs.get("history", True):
                 title, body, action = "还没有阅读记录", "打开一篇资料阅读后，会在这里显示。", "查看全部资料"
             else:
                 title, body, action = "阅读历史已关闭", "可在右上角菜单中重新开启阅读历史。", "查看全部资料"
+        elif self.project and not self.shelf.errors:
+            title,body,action = "资料库中还没有资料","先导入一份 Markdown，保存后会加入当前专题。","导入并加入专题"
         elif self.shelf.docs:
             title, body, action = "没有匹配的资料", "试试其他关键词，或清除分类、标签与目录筛选。", "查看全部资料"
         elif self.shelf.errors:
@@ -594,6 +646,15 @@ class Window(QMainWindow):
     def first(self):
         if self.stale:
             self.refresh()
+        elif self.project and self.project not in self.projects():
+            self.filter()
+        elif self.project and self.shelf.groups:
+            if self.project_empty():
+                self.organize("add",self.project)
+            else:
+                self.open_project(self.project)
+        elif self.project and not self.shelf.errors:
+            self.import_note(join=self.project)
         elif self.shelf.docs or self.mode == "最近阅读":
             self.filter()
         elif self.shelf.errors:
@@ -738,7 +799,7 @@ class Window(QMainWindow):
             actions.append(("Codex 集成",self.integration))
         actions += [("阅读设置",reading), ("资料库管理",library)]
         if self.project:
-            actions.append(("移除当前专题",self.remove_project))
+            actions.append(("删除当前专题…",lambda:self.remove_project(self.project)))
         popup(self.settings,actions)
 
     def toggle_cache(self):
@@ -853,9 +914,10 @@ class Window(QMainWindow):
             event.acceptProposedAction()
             QTimer.singleShot(0, self, lambda:self.import_note(path))
 
-    def import_note(self, path=None, paste=False, *, raw=None):
+    def import_note(self, path=None, paste=False, *, raw=None, join=""):
         if self.demo:
             return
+        shelf = self.shelf
         self.receiver.stop()
         dialog = Importer(self)
         if raw is not None:
@@ -868,7 +930,14 @@ class Window(QMainWindow):
             try:
                 self.shelf.refresh()
                 self.update_folders()
-                self.locate(self.shelf.docs[dialog.saved.record_id])
+                saved = self.shelf.docs[dialog.saved.record_id]
+                projects = self.projects()
+                if join and self.shelf is shelf and join in projects:
+                    projects[join] = organize.membership(projects[join],[saved.topic_id],True)
+                    self.prefs.set("projects",projects)
+                    self.open_project(join)
+                else:
+                    self.locate(saved)
                 self.receiver.saved(dialog.saved,"已打开" if dialog.copies else "已归档")
                 self.notice(("已打开   " if dialog.copies else "已保存   ")+str(dialog.saved.path))
             except (*FAILURES, KeyError):
@@ -903,33 +972,110 @@ class Window(QMainWindow):
                 tell(self,"文件已写入","未能刷新索引，请核对文件。\n"+str(editor.saved.path))
         editor.deleteLater()
 
+    def project_empty(self):
+        return not self.shelf.groups.keys() & set(self.projects().get(self.project,[]))
+
+    def open_project(self,name):
+        if name in self.projects():
+            self.reset()
+            self.filter(project=name)
+
+    def project_menu(self,anchor,name):
+        if name not in self.projects():
+            return
+        entries = [("加入资料…",lambda:self.organize("add",name)),
+                   ("移出资料…",lambda:self.organize("remove",name)),
+                   None, ("重命名专题…",lambda:self.rename_project(name)),
+                   ("删除专题…",lambda:self.remove_project(name))]
+        popup(anchor,entries)
+
+    def organize(self,action,project=""):
+        if action!="batch" and project not in self.projects():
+            return
+        dialog = organize.Organizer(self,action,project)
+        dialog.exec()
+        dialog.deleteLater()
+
+    def edit_record(self):
+        if self.pane.doc:
+            dialog = organize.RecordForm(self,self.pane.doc)
+            dialog.exec()
+            dialog.deleteLater()
+
+    def project_name(self,old="",join=False):
+        title = "重命名专题" if old else "新建专题并加入" if join else "新建专题"
+        text,ok = QInputDialog.getText(self,title,"专题名称（最多 30 字）",text=old)
+        if not ok or text.strip()==old:
+            return
+        try:
+            return organize.valid_name(text,self.projects())
+        except ValueError as exc:
+            tell(self,"请检查专题名称",str(exc))
+
+    def create_project(self):
+        name = self.project_name()
+        if name:
+            self.prefs.set("projects",{**self.projects(),name:[]})
+            self.open_project(name)
+
     def add_project(self):
-        name, ok = QInputDialog.getText(self,"新建专题","输入专题名称，当前主题将加入专题。")
-        name = name.strip()
-        if ok and name:
-            if len(name)>30 or name in self.projects():
-                tell(self,"无法建立专题","名称已使用或超过 30 字。")
-                return
+        doc = self.pane.doc
+        name = self.project_name(join=True)
+        if name and doc and self.pane.doc is doc:
             self.project_toggle(name)
 
-    def project_toggle(self, name):
+    def project_toggle(self,name,expected=None,adding=None):
+        doc = self.pane.doc
+        if not doc or (expected is not None and doc is not expected):
+            self.notice("当前资料已变化，请重新选择。")
+            return
+        try:
+            self.shelf.current(doc)
+        except Stale:
+            self.notice("资料已变化，请刷新后再整理。")
+            return
         projects = self.projects()
-        ids = projects.setdefault(name,[])
-        if self.pane.doc:
-            key = self.pane.doc.topic_id
-            if key in ids:
-                ids.remove(key)
-            else:
-                ids.append(key)
+        ids = projects.get(name,[])
+        if adding is not None and (name not in projects or adding == (doc.topic_id in ids)):
+            self.list_notes(keep=True)
+            self.notice("专题成员已变化，已刷新列表。")
+            return
+        adding = doc.topic_id not in ids
+        projects[name] = organize.membership(ids,[doc.topic_id],adding)
         self.prefs.set("projects",projects)
         self.list_notes(keep=True)
+        self.notice(("已加入专题「" if adding else "已移出专题「")+name+"」")
 
-    def remove_project(self):
-        if self.project and tell(self,"移除专题","只删除专题分组，保留所有资料文件。确定移除？",True):
-            projects = self.projects()
-            projects.pop(self.project,None)
-            self.prefs.set("projects",projects)
+    def rename_project(self,name):
+        if name not in self.projects():
+            return
+        new = self.project_name(name)
+        if new and name in self.projects():
+            self.prefs.set("projects",{new if k==name else k:v for k,v in self.projects().items()})
+            if self.project==name:
+                self.project = new
+            self.list_notes(keep=True)
+            self.notice("专题已重命名为「"+new+"」")
+
+    def remove_project(self,name=None):
+        name = name or self.project
+        projects = self.projects()
+        if name not in projects:
+            return
+        shelf = self.shelf
+        n = len(projects[name])
+        if not tell(self,"删除专题？",f"将删除专题「{name}」和 {n} 条分组关系。\n所有原件、历史版本、收藏和其他专题都会保留。",True):
+            return
+        if self.shelf is not shelf or self.projects()!=projects:
+            self.notice("资料库或分组已变化，请重新选择。")
+            return
+        del projects[name]
+        self.prefs.set("projects",projects)
+        if self.project==name:
             self.filter()
+        else:
+            self.list_notes(keep=True)
+        self.notice("已删除专题「"+name+"」，资料已保留。")
 
     def export(self, standard=False):
         name = "标准记录.md" if standard else "正文.md"

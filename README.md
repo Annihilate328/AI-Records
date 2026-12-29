@@ -9,15 +9,15 @@
 
 <p align="center">在原对话里让 AI 整理，复制一次结果，保存到自己的电脑。<br>以后可以离线搜索、对比版本，也可以用其他编辑器打开原件。</p>
 
-<p align="center"><strong><a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.3/AI-Records-Setup-v1.6.3-Windows-x64.exe">下载 Windows 安装器</a></strong>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.3/AI-Records-Desktop-v1.6.3-Windows-x64.exe">免安装版</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/tag/v1.6.3">发行说明与校验值</a></p>
+<p align="center"><strong><a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.4/AI-Records-Setup-v1.6.4-Windows-x64.exe">下载 Windows 安装器</a></strong>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.4/AI-Records-Desktop-v1.6.4-Windows-x64.exe">免安装版</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/tag/v1.6.4">发行说明与校验值</a></p>
 
-<p align="center">Windows x64 · 正式版 V1.6.3 · 桌面版无需 Python 或 Codex</p>
+<p align="center">Windows x64 · 正式版 V1.6.4 · 桌面版无需 Python 或 Codex</p>
 
 ![搜索“咖啡 水温”，在右侧阅读找到的记录](docs/releases/v1.6.2/found.png)
 
-[第一次归档](#第一次归档) · [查找与续存](#查找与续存) · [删除与恢复](#删除与恢复) · [手动导入](#手动导入) · [Codex 技能](#codex-技能) · [备份与迁移](#备份与迁移)
+[第一次归档](#第一次归档) · [查找与续存](#查找与续存) · [专题与资料整理](#专题与资料整理) · [删除与恢复](#删除与恢复) · [手动导入](#手动导入) · [Codex 技能](#codex-技能) · [备份与迁移](#备份与迁移)
 
-> **V1.6.3 新增**　支持[批量删除和回收站恢复](#删除与恢复)。[查看更新说明](docs/releases/v1.6.3/README.md)
+> **V1.6.4 新增**　直接在专题里加入、移出资料，或批量整理收藏和本机标签。[查看更新说明](docs/releases/v1.6.4/README.md)
 
 ## 第一次归档
 
@@ -66,6 +66,30 @@
 <summary>查看同名记录的保存选项</summary>
 
 ![对照已有记录，选择续存或另存](docs/releases/v1.6.2/choice.png)
+
+</details>
+
+## 专题与资料整理
+
+专题是资料库里的分组。一条资料可以属于多个专题，同一主题的所有版本共用专题归属。整理分组、收藏或本机标签时，原始 Markdown 保持不变。
+
+| 想做什么 | 从哪里操作 |
+| --- | --- |
+| 建一个空专题 | 点侧栏「新建专题」，输入名称。不会自动加入当前阅读的资料 |
+| 加入已有资料 | 打开专题 →「加入资料」。可在全库中搜索，勾选一条或多条后确认。已有成员会自动排除 |
+| 移出资料 | 打开专题 →「移出资料」，或右键记录选「移出当前专题」。其他专题、原文件和历史版本都保留 |
+| 重命名或删除专题 | 选「管理 ▾」或侧栏专题旁的「…」。删除专题只会解除该组的关联，不会把资料送进回收站 |
+| 一次整理一条资料 | 点阅读页标题旁的「整理」。可修改收藏、勾选多个专题、创建专题或修改本机标签 |
+| 批量整理 | 在资料列表底部点击「批量整理」，选择操作后勾选资料。全选只勾选当前结果，换关键词会保留此前的勾选。用「清空勾选」重新选择 |
+
+本机标签可以参与搜索。移除本机标签不会删除写在原件中的标签。分组和收藏按资料库路径分别保存，单独复制 Markdown 不会迁移这些设置。
+
+<details>
+<summary>查看专题、单条和批量整理界面</summary>
+
+![在专题中加入和移出资料](docs/releases/v1.6.4/projects.png)
+![管理单条记录的所属专题、收藏和本机标签](docs/releases/v1.6.4/record.png)
+![筛选结果中的批量整理](docs/releases/v1.6.4/batch.png)
 
 </details>
 
@@ -131,7 +155,7 @@
 ## 备份与迁移
 
 - **日常备份**　打开「… → 资料库管理 → 备份全部 Markdown 到 ZIP」。这份备份不含回收站。
-- **换电脑或换硬盘**　退出程序，复制整个资料库，包括附件和隐藏目录。V1.6.3 的回收站在库内的 `.ar-trash`。重新打开程序，按 `Ctrl + O` 选择新目录。
+- **换电脑或换硬盘**　退出程序，复制整个资料库，包括附件和隐藏目录。回收站位于库内的 `.ar-trash`。重新打开程序，按 `Ctrl + O` 选择新目录。
 - **隐私**　只有主动开启接收后，程序才会在 15 分钟内检查新复制的文本。普通文本不会保存或上传。接收成功、切库、关闭程序或手动停止都会结束接收。发送给 AI 的内容由对应服务处理。
 - **本机数据**　Markdown、回收站、备份和搜索缓存均为明文。索引与偏好位于 `%LOCALAPPDATA%\AIRecordsDesk`，可在「资料库管理」关闭并清除当前库的索引缓存。
 
@@ -140,12 +164,12 @@
 
 安装器只为当前用户安装。默认程序目录为 `%LOCALAPPDATA%\Programs\AI Records`，可改到其他本机固定磁盘。升级前先备份资料库、退出旧版，选择原安装位置。
 
-需要手册和示例时，下载 [Windows 完整 ZIP](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.3/AI-Records-v1.6.3-Windows-x64.zip)，全部解压后运行安装器或 `AI知识库.exe`。GitHub 自动打包的 Source code 仅含源码。
+需要手册和示例时，下载 [Windows 完整 ZIP](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.4/AI-Records-v1.6.4-Windows-x64.zip)，全部解压后运行安装器或 `AI知识库.exe`。GitHub 自动打包的 Source code 仅含源码。
 
-当前安装器未签名。下载后可在 PowerShell 运行以下命令，并与[同版 SHA256SUMS.txt](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.3/SHA256SUMS.txt) 对照。
+当前安装器未签名。下载后可在 PowerShell 运行以下命令，并与[同版 SHA256SUMS.txt](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.4/SHA256SUMS.txt) 对照。
 
 ```powershell
-Get-FileHash .\AI-Records-Setup-v1.6.3-Windows-x64.exe -Algorithm SHA256
+Get-FileHash .\AI-Records-Setup-v1.6.4-Windows-x64.exe -Algorithm SHA256
 ```
 
 卸载前若不再使用 Codex 技能，先从集成面板移除。安装版可从 Windows「设置 → 应用 → 安装的应用」卸载，免安装版退出后移走 EXE 即可。资料库和偏好会保留。

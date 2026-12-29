@@ -63,6 +63,9 @@ class Pane(QFrame):
         self.title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         self.title.setTextInteractionFlags(Qt.TextSelectableByMouse)
         row.addWidget(self.title, 1)
+        self.organize_btn = btn("整理",win.edit_record)
+        self.organize_btn.setAccessibleName("整理资料")
+        row.addWidget(self.organize_btn)
         self.star = btn("", self.favorite, "flat")
         self.star.setToolTip("收藏或取消收藏")
         self.star.setAccessibleName("收藏或取消收藏")
@@ -89,6 +92,10 @@ class Pane(QFrame):
         self.continue_button = btn("复制继续讨论指令", self.copy_continuation, "mainAction")
         row.addWidget(self.continue_button)
         self.col.addWidget(frame)
+        self.memberships = label("", "meta")
+        self.memberships.setWordWrap(True)
+        self.memberships.setMaximumHeight(40)
+        self.col.addWidget(self.memberships)
         self.warning = label("", "alert")
         self.warning.setWordWrap(True)
         self.warning.setMaximumHeight(82)
@@ -136,14 +143,19 @@ class Pane(QFrame):
 
     def more_menu(self):
         w = self.win
-        projects = [("新建专题并加入…", w.add_project)]
-        entries = [("专题", projects)]
+        doc = self.doc
+        def current(callback):
+            return lambda: callback() if self.doc is doc else w.notice("当前资料已变化，请重新选择。")
+        projects = [("新建专题并加入…", current(w.add_project))]
+        entries = [("整理资料…", current(w.edit_record)),("专题", projects)]
+        if w.project:
+            entries.insert(0, ("移出当前专题", lambda key=w.project:w.project_toggle(key,doc,False)))
         if can_manage_links(w, self.doc):
             topic = self.doc.topic_id
             entries.insert(0, ("对话关联", lambda: self.show_links(topic)))
         for project, keys in w.projects().items():
             projects.append((("移除   " if self.doc.topic_id in keys else "加入   ")+project,
-                            lambda key=project: w.project_toggle(key)))
+                            lambda key=project,add=doc.topic_id not in keys: w.project_toggle(key,doc,add)))
         if not w.demo:
             entries += [None, ("另存为独立笔记", lambda: w.edit(False, True))]
             if self.can_restore():
@@ -249,6 +261,12 @@ class Pane(QFrame):
         details = [d.kind, date, d.mode, d.source, d.source_date, *["#"+t for t in d.tags]]
         self.meta.setText("   ".join([d.source_date or date, *["#"+t for t in d.tags]]))
         self.meta.setToolTip(escape(" · ".join(filter(None, details)))+"<br>"+escape(str(d.path.relative_to(w.shelf.root))))
+        memberships = [name for name,ids in w.projects().items() if d.topic_id in ids]
+        info = "所属专题    "+"、".join(memberships) if memberships else "尚未加入专题"
+        self.organize_btn.setToolTip(escape(info)+"<br>管理专题、收藏和本机标签")
+        self.memberships.setVisible(bool(memberships))
+        self.memberships.setText(info)
+        self.memberships.setToolTip(escape(info))
         self.star.setIcon(icon("star", w.dark, d.topic_id in w.prefs.get("starred", [])))
         self.more.setIcon(icon("more", w.dark))
         self.more.setToolTip("对话关联、专题与导出" if can_manage_links(w, d) else "专题与导出")
