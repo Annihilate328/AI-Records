@@ -1,0 +1,314 @@
+"""Exercise the installed binary using only bundled examples and disposable notes."""
+import json
+import shutil
+import sys
+import tempfile
+import traceback
+import time
+from zipfile import ZipFile
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QPushButton
+
+from check_context import regular
+from archive import record_header
+from associations import list_links
+from desk import editor, exports, files11, restore, window
+from desk.link_dialog import LinkDialog
+from desk.importer import Importer, prompt
+from desk.widgets import ASSETS
+from desk.theme import palette
+from desk.window import Window, SAMPLES, Preferences
+
+
+def run(app, output):
+    files11._local(output)
+    for p in reversed(output.parents):
+        regular(p,True)
+    output.mkdir()
+    results = {"version":app.applicationVersion(),"frozen":bool(getattr(sys,"frozen",False)),
+               "platform":app.platformName(),"checks":[],"errors":[]}
+
+    def check(name, condition):
+        if not condition:
+            raise AssertionError(name)
+        results["checks"].append(name)
+
+    def grab(w, name):
+        app.processEvents()
+        pix = w.grab()
+        pix = pix.scaledToWidth(w.width(),Qt.SmoothTransformation)
+        check(name,pix.save(str(output/(name+".png"))))
+
+    sys.excepthook = lambda *exc: results["errors"].append("".join(traceback.format_exception(*exc)))
+    editor.tell = lambda *args: results["errors"].append(str(args[2]))
+    try:
+        with tempfile.TemporaryDirectory(prefix="ai-desk-") as temp:
+            root = Path(temp)/"notes"
+            shutil.copytree(SAMPLES,root)
+            w = Window(SAMPLES,Preferences(),True)
+            w.setAttribute(Qt.WA_DontShowOnScreen)
+            w.resize(1360,860)
+            w.show()
+            app.processEvents()
+            p = w.pane
+            check("Chinese title","专注阅读" in p.title.text())
+            check("embedded archive",w.notes.count()==8 and p.doc.version==3 and "25 分钟" in p.view.toPlainText())
+            grab(w,"library")
+            p.visit()
+            w.show_home()
+            check("home overview", w.on_home and len(w.home.updates) == 6 and w.last_read().version == 3)
+            grab(w,"home")
+            w.filter()
+            check("brand palette",palette(False).accent in w.styleSheet() and (ASSETS/"check.svg").is_file())
+            w.toggle_dark()
+            grab(w,"dark")
+            check("night palette",palette(True).accent in w.styleSheet() and w.dark)
+            w.resize(980,590)
+            w.filter("混合")
+            check("simple navigation",not w.filters_open and w.nav.count()<11)
+            w.toggle_filters()
+            for _ in range(3):
+                app.processEvents()
+            rects = [w.nav.itemAt(i).widget().geometry() for i in range(w.nav.count())
+                     if w.nav.itemAt(i).widget()]
+            check("compact navigation",len(rects)>10 and all(a.bottom()<b.top() for a,b in zip(rects,rects[1:])))
+            w.toggle_filters()
+            app.processEvents()
+            grab(w,"compact")
+            w.resize(1360,860)
+            w.filter()
+            w.toggle_dark()
+            p.tabs.setCurrentIndex(1)
+            check("timeline","已采纳" in p.view.toPlainText())
+            p.tabs.setCurrentIndex(2)
+            p.a.setCurrentIndex(0)
+            p.compare()
+            check("V1 vs V3","30 分钟" in p.view.toPlainText() and "25 分钟" in p.view.toPlainText())
+            check("side by side",p.side.isChecked() and not p.restore_button.isEnabled())
+            grab(w,"compare")
+            w.toggle_dark()
+            check("preserve comparison","V1 → V3" in p.view.toPlainText())
+            w.toggle_dark()
+            p.version(0)
+            check("active version","V1" in w.notes.currentItem().data(Qt.UserRole+1)[3])
+            w.forget()
+            w.filter("最近阅读")
+            check("cleared history",w.notes.count()==0)
+            w.filter()
+            w.focus_reading()
+            w.focus_query()
+            check("search returns to list",w.middle.isVisible())
+            w.query.setText("咖啡 93")
+            w.list_notes()
+            check("historical search",w.notes.count()==1 and p.doc.version==1)
+            grab(w,"search")
+            w.load(root)
+            ed = editor.Editor(w,w.shelf,False)
+            ed.setAttribute(Qt.WA_DontShowOnScreen)
+            ed.title.setText("整理阅读笔记")
+            ed.tags.setText("阅读，方法")
+            ed.folder.setCurrentText("学习")
+            ed.body.setPlainText("## 第一轮阅读\n\n> 先记录能复述的结论，再补充证据。\n\n"
+                                 "| 内容 | 状态 |\n|---|---|\n| 通读 | 完成 |\n| 复核 | 进行中 |\n\n"
+                                 "## 复核清单\n\n- [x] 保留示例\n- [ ] 核对数据\n\n"
+                                 "\x60\x60\x60python\nprint('检查完成')\n\x60\x60\x60")
+            ed.render()
+            ed.show()
+            grab(ed,"editor")
+            check("Markdown preview","☑" in ed.preview.toPlainText() and "检查完成" in ed.preview.toPlainText())
+            ed.save()
+            original = ed.saved.path.read_bytes()
+            w.shelf.refresh()
+            w.locate(ed.saved)
+            revised = editor.Editor(w,w.shelf,False,p.doc,True)
+            revised.body.appendPlainText("\n\n## 补充材料\n新增段落")
+            revised.change.setText("补充材料")
+            revised.save()
+            check("incremental index",w.shelf.refresh()==(1,0) and w.shelf.refresh()==(0,0))
+            w.locate(revised.saved)
+            check("immutable edit",p.doc.version==2 and ed.saved.path.read_bytes()==original)
+            w.toggle_dark()
+            check("theme",w.dark and "新增段落" in p.view.toPlainText())
+            dest = Path(temp)/"backup.zip"
+            exports.backup(w.shelf,dest)
+            with ZipFile(dest) as z:
+                check("backup",len(z.namelist())==13 and z.testzip() is None)
+            w.toggle_dark()
+            w.load(Path(temp)/"我的资料库", startup=True)
+            check("empty library",w.on_home and not w.home.updates and not w.shelf.root.exists())
+            grab(w,"welcome")
+            from desk import transfer
+            request = "f"*24
+            sample16 = (ASSETS/"example.md").read_text("utf8")
+            packet = (f'<!-- AR:IMPORT version="1" destination="学习/阅读" action="save" request="{request}" -->\n'
+                      +sample16+"\n"+transfer.END)
+            _, draft16, _ = transfer.resolve(packet, request, None)
+            check("AR clipboard packet",draft16.structured and draft16.tags[0]=="学习/阅读")
+            file16 = Path(temp)/f"ar-{request}.md"
+            file16.write_text(packet,encoding="utf8")
+            ref = f'<!-- AR:FILE version="1" name="{file16.name}" -->'
+            check("AR file packet",transfer.resolve(ref,request,temp)[1]==draft16)
+            check("AR one-shot off by default", w.receiver.key is None)
+            check("AR prompt",request in transfer.instruction(prompt(),request))
+            check("bundled prompt","format: ai-record/v1" in prompt())
+            dialog = Importer(w)
+            dialog.setAttribute(Qt.WA_DontShowOnScreen)
+            dialog.show()
+            dialog.open_file(ASSETS/"example.md")
+            sample = dialog.raw.toPlainText()
+            check("import preview",dialog.confirm.isEnabled() and "15 分钟" in dialog.preview.toPlainText()
+                  and not w.shelf.root.exists())
+            grab(dialog,"import")
+            dialog.save()
+            doc = dialog.saved
+            check("external record",doc.scope=="外部导入" and doc.coverage=="unknown")
+            w.load(w.shelf.root)
+            check("reopen and search",w.shelf.search("通勤",tags=["阅读"])[0].record_id==doc.record_id
+                  and "原对话未核验" in p.warning.text())
+            grab(w,"record")
+            p.tabs.setCurrentIndex(1)
+            check("decision history","已采纳" in p.view.toPlainText() and "45 分钟" in p.view.toPlainText())
+            grab(w,"decisions")
+            again = Importer(w)
+            again.populate("\x60\x60\x60markdown\n"+sample+"\n\x60\x60\x60")
+            check("AI response wrapper",again.draft.structured)
+            check("duplicate",len(again.copies)==1 and again.confirm.text()=="打开已有记录")
+            again.raw.setPlainText(sample.replace("20 分钟","22 分钟"))
+            again.render()
+            check("explicit parent",again.relation.count()==2 and again.relation.currentIndex()==0)
+            again.relation.setCurrentIndex(1)
+            again.raw.appendPlainText("复核阅读时长。")
+            again.render()
+            check("keep revision after edits",again.relation.currentData().record_id==doc.record_id)
+            again.save()
+            w.shelf.refresh()
+            w.locate(again.saved)
+            p.tabs.setCurrentIndex(2)
+            check("external revision",p.doc.version==2 and "22 分钟" in p.view.toPlainText()
+                  and doc.path.read_text(encoding="utf-8")==doc.markdown)
+            chapter = restore.restore(w.shelf, doc, again.saved, "当前结论")
+            w.shelf.refresh()
+            check("restore section",chapter.version==3 and "复核阅读时长" in chapter.body
+                  and "20 分钟" in chapter.body)
+            whole = restore.restore(w.shelf, doc, chapter)
+            w.shelf.refresh()
+            check("restore snapshot",whole.version==4 and whole.body==doc.body and
+                  len(list(w.shelf.family(doc.topic_id)))==4)
+            # Exercise real link storage, the asynchronous dialog and a restored
+            # backup with a synthetic archive in a disposable library.
+            sandbox = Path(temp)/"links"
+            folder = sandbox/"2026-12"
+            folder.mkdir(parents=True)
+            ident = "c"*32
+            note = folder/f"复习计划-{ident}.md"
+            head = record_header(record_id=ident, title="专注阅读 · 每日复习计划", kind="讨论",
+                                 tags=["学习"], date="2026-12-24T16:23:00+11:00", scope="本次讨论",
+                                 source="Codex", source_thread="b049de7a" * 8, source_checkpoint="e"*64)
+            blob = "\n".join(head+["", "> **范围检查 · 未发现明显缺口**", "", "## 当前结论", "第二周进行复盘。"]).encode()
+            note.write_bytes(blob)
+            w.load(sandbox)
+            w.locate(w.shelf.docs[ident])
+            copied = []
+            original_copy, w.copy = w.copy, copied.append
+            p.continue_button.click()
+            check("one click continuation", copied==["$find-discussion 继续讨论 "+ident])
+            copied.clear()
+            menu = w.note_menu()
+            for item in menu.actions()[:2]:
+                item.trigger()
+            check("continue and summary",copied==["$find-discussion 继续讨论 "+ident,
+                                                   "## 当前结论\n第二周进行复盘。"])
+            copied.clear()
+            home = Path(temp)/"测试 Codex"
+            skill = home/"skills/save-discussion/SKILL.md"
+            old_home, old_tell = window.codex_home, window.tell
+            messages = []
+            try:
+                window.codex_home = lambda: home
+                window.tell = lambda _, title, detail: messages.append(detail)
+                w.copy_save_command()
+                check("missing skill leaves clipboard alone", not copied and len(messages)==1
+                      and "安装" in messages[0])
+                skill.parent.mkdir(parents=True)
+                skill.touch()
+                w.copy_save_command()
+                check("copy local save command", copied==[
+                    f"[$save-discussion]({skill.as_posix()}) 请按链接中的本机技能整理并保存本次讨论。"])
+            finally:
+                window.codex_home, window.tell = old_home, old_tell
+                w.copy = original_copy
+            dialog = LinkDialog(w, p.doc)
+            dialog.setAttribute(Qt.WA_DontShowOnScreen)
+            dialog.show()
+
+            def settle():
+                until = time.monotonic()+6
+                while dialog.request and time.monotonic() < until:
+                    app.processEvents()
+                    time.sleep(.01)
+                if dialog.request:
+                    raise AssertionError("link dialog timeout")
+
+            settle()
+            dialog.items.setCurrentRow(0)
+            check("conversation link",dialog.items.count()==1 and dialog.remove.isEnabled())
+            grab(dialog,"links")
+            dialog.load(("b049de7a"*8,ident))
+            settle()
+            check("unlink without revision",not dialog.items.count() and not list_links(sandbox,ident)
+                  and note.read_bytes()==blob)
+            dialog.close()
+            restored = Path(temp)/"restored"
+            bundle = Path(temp)/"links.zip"
+            exports.backup(w.shelf,bundle)
+            with ZipFile(bundle) as z:
+                z.extractall(restored)
+            check("restore unlinked",list_links(restored,ident)==[] and
+                  (restored/"2026-12"/note.name).read_bytes()==blob)
+            w.show_home()
+            (folder/"随记.md").write_text("# 随记\n\n确认自动刷新。", encoding="utf8")
+            until = time.monotonic()+6
+            while len(w.shelf.docs)<2 and time.monotonic()<until:
+                app.processEvents()
+                time.sleep(.02)
+            check("watch active library", len(w.home.updates)==2 and len(w.shelf.search("确认自动刷新"))==1)
+            prefs = Path(temp)/"desktop"
+            check("enable projection", w.shelf.set_cache(prefs))
+            w.close()
+            w = Window(sandbox, Preferences(prefs), startup=True)
+            check("cached startup", w.on_home and w.shelf.cache_hits==2)
+            tasks = Path(temp)/"待办测试"
+            tasks.mkdir()
+            old = files11.new(tasks, tasks, "检查列表", "- [ ] 阅读第七章", [])
+            w.load(tasks, startup=True)
+            w.setAttribute(Qt.WA_DontShowOnScreen)
+            w.show()
+            app.processEvents()
+
+            def pending_buttons():
+                return [b for b in w.home.findChildren(QPushButton)
+                        if b.isVisible() and b.text().startswith("待验证")]
+
+            check("pending on home", len(pending_buttons()) == 1)
+            pending_buttons()[0].click()
+            check("pending opens latest", w.latest.isChecked() and w.pane.doc.record_id == old.record_id)
+            files11.revise(tasks,old,"- [x] 阅读第七章","完成阅读")
+            w.refresh()
+            check("completed hidden",w.notes.count()==0)
+            w.show_home()
+            app.processEvents()
+            check("pending cleared",not pending_buttons() and not w.latest.isChecked())
+            w.filter("待验证")
+            check("pending history retained",w.pane.doc.record_id==old.record_id and
+                  "[ ] 阅读第七章" in old.path.read_text("utf8"))
+            w.close()
+            app.processEvents()
+            check("sample originals",all((root/p.relative_to(SAMPLES)).read_bytes()==p.read_bytes()
+                                         for p in SAMPLES.rglob("*.md")))
+    except Exception:
+        results["errors"].append(traceback.format_exc())
+    with (output/"verify.json").open("x",encoding="utf-8") as stream:
+        json.dump(results,stream,ensure_ascii=False,indent=2)
+    return int(bool(results["errors"]))

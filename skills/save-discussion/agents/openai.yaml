@@ -1,0 +1,6 @@
+interface:
+  display_name: "保存本次讨论"
+  short_description: "手动保存为本机 Markdown。发送 $save-discussion 自检 可检查入口。"
+  default_prompt: "$save-discussion 整理并保存这次讨论，保留最终做法和调整原因。"
+policy:
+  allow_implicit_invocation: false

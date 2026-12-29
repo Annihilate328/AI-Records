@@ -1,0 +1,5 @@
+/skills/** text eol=lf
+*.py text eol=lf
+/desk/samples/** text eol=lf
+
+Install.cmd text eol=crlf

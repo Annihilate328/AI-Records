@@ -1,0 +1,6 @@
+interface:
+  display_name: "查找历史记录"
+  short_description: "手动查找本机主题。发送 $find-discussion 自检 可检查入口。"
+  default_prompt: "$find-discussion"
+policy:
+  allow_implicit_invocation: false

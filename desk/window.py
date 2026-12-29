@@ -1,0 +1,954 @@
+"""Native library. Observe the current folder only while its window is open."""
+from html import escape
+import os
+from pathlib import Path
+import re
+import sqlite3
+
+from PySide6.QtCore import Qt, QTimer, QSignalBlocker
+from PySide6.QtGui import QShortcut, QIcon
+from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QInputDialog,
+                               QMainWindow, QScrollArea, QLineEdit, QLayout, QSizePolicy,
+                               QSplitter, QStackedWidget)
+
+from check_context import Refused, codex_home, regular
+from desk import actions, exports, files11
+from desk.editor import Editor, tell
+from desk.home import Home
+from desk.importer import Importer, dropped_file, prompt
+from desk.pane import Pane, combo, popup
+from desk.preferences import Preferences
+from desk.shelf import Shelf, Stale, local
+from desk.receiver import Receiver
+from desk.watch import LibraryWatch
+from desk.widgets import ASSETS, ListDelegate, NoteList, box, btn, clear_layout, css, icon, label, named, svg_pix
+
+SAMPLES = Path(__file__).resolve().parent/"samples"
+DEFAULT = Path(r"E:\AI Records")
+FAILURES = (OSError, Refused, ValueError, sqlite3.Error, Stale, OverflowError, RecursionError)
+
+
+class Window(QMainWindow):
+    def __init__(self, root, prefs, demo=False, *, startup=False):
+        super().__init__()
+        demo = demo or Path(root).is_relative_to(SAMPLES)
+        self.shelf = None
+        self.watch = LibraryWatch(self)
+        self.on_home = False
+        self.filters_open = False
+        self.manual_split = False
+        self.matches = []
+        self.mode = self.project = ""
+        self.tags = set()
+        self.demo = demo
+        self.real = prefs
+        self.session = Preferences()
+        self.prefs = self.session if demo else prefs
+        self.previous = root if not demo else None
+        self.dark = self.prefs.get("dark", False, True)
+        self.size_px = 16
+        self.setMinimumSize(980, 590)
+        self.resize(1360, 860)
+        self.logo = QIcon()
+        for size in (16, 20, 24, 32, 38, 40, 48, 64, 76, 96, 128, 192, 256):
+            self.logo.addPixmap(svg_pix(str(ASSETS/"icon.svg"), size, size))
+        self.setWindowIcon(self.logo)
+        frame, main = box()
+        self.setCentralWidget(frame)
+        bar, row = box(True, "bar", (20,12,18,12), 11)
+        self.hamburger = btn("", self.toggle_rail, "flat")
+        self.hamburger.setToolTip("显示或收起侧栏")
+        row.addWidget(self.hamburger)
+        logo = label()
+        logo.setPixmap(self.logo.pixmap(38,38))
+        row.addWidget(logo)
+        row.addWidget(label("知识资料库", "brand"))
+        row.addSpacing(17)
+        self.query = named(QLineEdit(),"search")
+        self.query.setAcceptDrops(False)
+        self.query.setPlaceholderText("搜索资料      Ctrl + K")
+        self.query.setToolTip("搜索标题、正文、标签或编号")
+        self.query.setMaxLength(500)
+        self.query.setMaximumWidth(580)
+        self.query.setMinimumWidth(200)
+        self.query.setClearButtonEnabled(True)
+        self.search_icon = self.query.addAction(QIcon(), QLineEdit.LeadingPosition)
+        self.timer = QTimer(self)
+        self.timer.setSingleShot(True)
+        self.timer.timeout.connect(self.list_notes)
+        self.query.textChanged.connect(lambda: self.timer.start(170))
+        self.query.textEdited.connect(self.reveal_results)
+        self.query.returnPressed.connect(self.list_notes)
+        QShortcut("Escape",self.query,activated=self.query.clear,context=Qt.WidgetShortcut)
+        row.addWidget(self.query, 3)
+        row.addStretch(1)
+        self.demo_badge = label("只读示例", "meta")
+        row.addWidget(self.demo_badge)
+        self.commands = btn("归档 ▾", self.archive_commands, "mainAction")
+        self.receiver = Receiver(self)
+        self.commands.setToolTip("复制归档 Prompt、导入 Markdown 或使用 Codex")
+        row.addWidget(self.commands)
+        self.import_btn = btn("导入", self.import_note)
+        self.import_btn.setToolTip("拖放文件、粘贴 Markdown 或复制整理指令   Ctrl + I")
+        row.addWidget(self.import_btn)
+        self.new = btn("＋  新建笔记", self.new_note)
+        row.addWidget(self.new)
+        self.settings = btn("", self.options, "flat")
+        self.settings.setToolTip("资料库、显示与备份")
+        self.settings.setAccessibleName("更多设置")
+        row.addWidget(self.settings)
+        main.addWidget(bar)
+        self.split = QSplitter(Qt.Horizontal)
+        self.split.setHandleWidth(1)
+        self.split.setChildrenCollapsible(False)
+        self.sidebar()
+        self.center()
+        self.pages = QStackedWidget()
+        self.pane = Pane(self)
+        self.pages.addWidget(self.pane)
+        intro, col = box(margins=(42,25,42,25), space=18)
+        col.addStretch()
+        illustration = label()
+        illustration.setPixmap(self.logo.pixmap(96,96))
+        col.addWidget(illustration)
+        self.welcome = label("", "heading")
+        col.addWidget(self.welcome)
+        self.instructions = label("")
+        self.instructions.setWordWrap(True)
+        col.addWidget(self.instructions)
+        buttons, row = box(True,space=10)
+        self.start = btn("", self.first, "mainAction")
+        row.addWidget(self.start)
+        row.addWidget(btn("打开文件夹", self.choose))
+        self.samples = btn("体验示例", self.examples)
+        row.addWidget(self.samples)
+        row.addStretch()
+        col.addWidget(buttons)
+        col.addStretch()
+        self.pages.addWidget(intro)
+        self.home = Home(self)
+        self.pages.addWidget(self.home)
+        self.split.addWidget(self.pages)
+        self.split.setSizes([190,316,854])
+        self.split.setStretchFactor(2,1)
+        self.split.splitterMoved.connect(self.split_resized)
+        main.addWidget(self.split,1)
+        self.statusBar().setSizeGripEnabled(False)
+        for seq, slot in (("Ctrl+K", self.focus_query), ("Ctrl+N", self.new_note),
+                          ("Ctrl+I", self.import_note), ("Ctrl+Shift+V", lambda:self.import_note(paste=True)),
+                          ("Ctrl+O", self.choose), ("F5", self.refresh),
+                          ("Ctrl+=", lambda:self.scale(1)), ("Ctrl+-", lambda:self.scale(-1)),
+                          ("Ctrl+B", self.toggle_rail), ("Alt+Home", self.show_home)):
+            QShortcut(seq, self, activated=slot)
+        QShortcut("Ctrl+Shift+P",self,activated=self.receiver.arm)
+        self.load(root, demo, startup=startup)
+        screen = self.screen().availableGeometry()
+        self.resize(min(1360,screen.width()-32), min(860,screen.height()-48))
+
+    def split_resized(self, *_):
+        self.manual_split = True
+
+    def fit_columns(self):
+        if self.manual_split or self.middle.isHidden() or self.rail.isHidden():
+            return
+        side, items = (164, 256) if self.width() < 1140 else (190, 316)
+        self.split.setSizes([side, items, max(360, self.width()-side-items-2)])
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self, "middle"):
+            self.fit_columns()
+
+    def sidebar(self):
+        self.rail, rail = box(name="rail")
+        self.rail.setMinimumWidth(158)
+        self.rail.setMaximumWidth(310)
+        scroll = named(QScrollArea(),"railScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        contents, self.nav = box(name="railContents", margins=(12,13,12,10), space=3)
+        # On rebuild Qt adds children before showing them. Let the live layout
+        # recompute height instead of freezing the pre-show minimum size.
+        self.nav.setSizeConstraints(QLayout.SetNoConstraint, QLayout.SetMinimumSize)
+        scroll.setWidget(contents)
+        rail.addWidget(scroll, 1)
+        foot, row = box(name="railFoot",margins=(10,8,10,10),space=4)
+        self.folder = combo()
+        self.folder.setAccessibleName("按文件夹筛选")
+        self.folder.activated.connect(lambda: self.list_notes())
+        row.addWidget(self.folder)
+        self.stats = btn("",self.health,"flat")
+        row.addWidget(self.stats)
+        self.source = btn("打开资料库",self.choose,"nav")
+        self.source.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        row.addWidget(self.source)
+        rail.addWidget(foot)
+        self.split.addWidget(self.rail)
+
+    def center(self):
+        self.middle, col = box()
+        self.middle.setMinimumWidth(238)
+        self.middle.setMaximumWidth(520)
+        frame, top = box(margins=(18,14,14,9),space=6)
+        block, row = box(True,space=6)
+        self.section = label("", "subhead")
+        self.section.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        row.addWidget(self.section,1)
+        self.order = combo(["最近更新","最早更新","按标题"])
+        self.order.setFixedWidth(102)
+        self.order.setAccessibleName("排列顺序")
+        self.order.activated.connect(lambda: self.list_notes())
+        row.addWidget(self.order)
+        top.addWidget(block)
+        self.conditions, row = box(True, space=4)
+        self.count = label("", "meta")
+        row.addWidget(self.count)
+        row.addStretch()
+        self.reset_filters = btn("清除筛选", self.clear_filters, "flat")
+        row.addWidget(self.reset_filters)
+        self.latest = QCheckBox("仅最新版")
+        self.latest.clicked.connect(lambda: self.list_notes())
+        row.addWidget(self.latest)
+        top.addWidget(self.conditions)
+        col.addWidget(frame)
+        self.notes = NoteList()
+        self.notes.setMouseTracking(True)
+        self.notes.setUniformItemSizes(True)
+        self.notes.setVerticalScrollMode(NoteList.ScrollPerPixel)
+        self.notes.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.delegate = ListDelegate(self.notes)
+        self.notes.setItemDelegate(self.delegate)
+        self.notes.selectionModel().currentChanged.connect(self.selected)
+        self.notes.clicked.connect(self.visit_selected)
+        self.notes.activated.connect(self.visit_selected)
+        self.notes.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.notes.customContextMenuRequested.connect(self.context_menu)
+        self.notes.setToolTip("右键可复制、导出或整理当前资料")
+        col.addWidget(self.notes, 1)
+        self.split.addWidget(self.middle)
+
+    def projects(self):
+        return self.prefs.get("projects", {})
+
+    def navigation(self):
+        state = (self.on_home, self.filters_open, self.folder.currentData(), self.mode, self.project,
+                 self.dark, tuple(self.projects()), frozenset(self.tags),
+                 tuple(self.tag_counts.most_common(11)))
+        if getattr(self,"nav_state",None) == state:
+            return
+        self.nav_state = state
+        clear_layout(self.nav)
+        def header(text):
+            self.nav.addSpacing(8)
+            self.nav.addWidget(label(text,"category"))
+        def link(text, sym, selected, slot):
+            b = btn("  "+text.replace("&","&&"),slot,"navCurrent" if selected else "nav")
+            b.setIcon(icon(sym,self.dark,selected=selected))
+            b.setSizePolicy(QSizePolicy.Ignored,QSizePolicy.Fixed)
+            b.setFixedHeight(35)
+            self.nav.addWidget(b)
+        def option(text, sym, value):
+            link(text,sym,not self.on_home and not self.project and self.mode == value, lambda:self.filter(value))
+        self.folder.setVisible(bool(self.shelf.folders) and (self.filters_open or bool(self.folder.currentData())))
+        link("首页", "home", self.on_home, self.show_home)
+        for title,sym,value in [("全部资料","all",""),("最近阅读","time","最近阅读"),("我的收藏","star","收藏")]:
+            option(title,sym,value)
+        active = bool(self.tags or self.folder.currentData() or self.mode not in ("","收藏","最近阅读"))
+        link(("收起筛选  ▴" if self.filters_open else "筛选资料  ▾"), "filter", active, self.toggle_filters)
+        if self.filters_open:
+            header("内容类型")
+            for title, sym in (("教程","book"),("讨论","chat"),("混合","layers"),("笔记","note")):
+                option(title,sym,title)
+            header("来源与状态")
+            for title, sym in (("外部导入","import"), ("多版本","layers"), ("待验证","done"), ("部分可核对","alert")):
+                option(title, sym, title)
+            if self.tag_counts or self.tags:
+                header("标签  ·  可多选")
+                for tag in dict.fromkeys([*sorted(self.tags), *[t for t,_ in self.tag_counts.most_common(10)]]):
+                    link(tag, "hash", tag in self.tags, lambda x=tag:self.tag(x))
+                if len(self.tag_counts)>10:
+                    link("更多标签", "tag", False, self.more_tags)
+                if self.tags:
+                    link("清除标签", "left", False, lambda:self.tag(""))
+        header("我的专题")
+        for key in self.projects():
+            link(key, "folder", self.project==key, lambda x=key: self.filter("",x))
+        link("新建专题", "add", False, self.add_project)
+        self.nav.addStretch()
+
+    def toggle_filters(self):
+        self.filters_open = not self.filters_open
+        self.navigation()
+        if not self.on_home:
+            self.update_conditions()
+
+    def clear_filters(self):
+        self.tags.clear()
+        self.folder.setCurrentIndex(0)
+        self.latest.setChecked(False)
+        self.mode = self.project = ""
+        self.filters_open = False
+        self.list_notes()
+
+    def update_conditions(self):
+        has_filters = bool(self.tags or self.folder.currentData() or self.mode not in ("", "收藏", "最近阅读"))
+        self.conditions.setVisible(bool(self.query.text() or has_filters or self.latest.isChecked() or self.filters_open))
+        self.reset_filters.setVisible(has_filters)
+        self.count.setText(f"{len(self.matches)} 条")
+        self.count.setToolTip("  ".join(sorted(self.tags)))
+
+    def load(self, root, demo=False, *, startup=False):
+        demo = demo or Path(root).is_relative_to(SAMPLES)
+        root = SAMPLES if demo else Path(root)
+        prefs = self.session if demo else self.real
+        self.receiver.stop()
+        self.watch.stop()
+        try:
+            if not demo:
+                self.watch.start(root)
+            if prefs.path and prefs.get("cache", True, root=root):
+                shelf = Shelf(root, cache_dir=prefs.path.parent)
+            else:
+                shelf = Shelf(root)
+        except FAILURES:
+            self.watch.stop()
+            if self.shelf and not self.demo:
+                self.watch.start(self.shelf.root)
+                self.watch.settle.start(400)
+            raise
+        self.leave_home()
+        if self.shelf:
+            self.pane.remember()
+            self.pane.doc = None
+            self.notes.model().reset_rows(None, [], ())
+            self.shelf.close()
+            self.matches = []
+        self.shelf = shelf
+        self.demo = demo
+        self.prefs = prefs
+        self.prefs.bind(root)
+        self.dark = self.prefs.get("dark", False, True)
+        self.size_px = max(12,min(24,self.prefs.get("size",16,True)))
+        if not demo:
+            self.previous = root
+        self.setWindowTitle("知识资料库   ·   "+("示例库" if demo else str(root))+"   |   V1.6.1")
+        self.filters_open = False
+        self.nav_state = None
+        self.demo_badge.setVisible(demo)
+        self.source.setText("  打开资料库" if demo else "  切换资料库")
+        self.source.setToolTip("选择本机 Markdown 文件夹    Ctrl + O" if demo else escape(str(root)))
+        self.source.setVisible(not demo)
+        self.import_btn.setVisible(not demo)
+        self.commands.setVisible(not demo)
+        self.setAcceptDrops(not demo)
+        self.new.setText(("返回资料库" if self.previous else "打开资料库") if demo else "＋  新建笔记")
+        self.appearance()
+        self.update_folders()
+        self.reset()
+        if startup:
+            self.startup()
+        else:
+            self.list_notes()
+
+    def last_read(self):
+        if self.prefs.get("history", True):
+            return next((self.shelf.docs[k] for k in self.prefs.get("recent", {}) if k in self.shelf.docs), None)
+
+    def startup(self):
+        last = self.last_read() if self.prefs.get("resume", False) else None
+        if last:
+            self.locate(last)
+        else:
+            self.show_home()
+
+    def set_resume(self, enabled):
+        self.prefs.set("resume", enabled)
+        if self.on_home:
+            self.home.start_mode.setCurrentIndex(int(enabled))
+        if enabled and not self.prefs.get("history", True):
+            self.notice("阅读历史已关闭，重新开启并阅读后即可继续上次阅读。")
+
+    def show_home(self):
+        self.pane.remember()
+        self.pane.doc = None
+        if not self.on_home:
+            self.reveal_results()
+            self.filters_open = False
+            self.reset()
+            self.middle.hide()
+            self.matches = []
+            self.notes.model().reset_rows(None, [], ())
+            self.on_home = True
+        self.pages.setCurrentWidget(self.home)
+        self.statusBar().clearMessage()
+        self.navigation()
+        self.home.rebuild()
+
+    def leave_home(self):
+        if self.on_home:
+            self.on_home = False
+            self.middle.show()
+            self.fit_columns()
+        else:
+            self.reveal_results()
+
+    def note_menu(self):
+        return actions.note_menu(self)
+
+    def context_menu(self, pos):
+        item = self.notes.indexAt(pos)
+        if not item.isValid():
+            return
+        self.notes.setCurrentIndex(item)
+        if self.pane.doc:
+            menu = self.note_menu()
+            menu.exec(self.notes.viewport().mapToGlobal(pos))
+            menu.deleteLater()
+
+    def appearance(self):
+        self.setStyleSheet(css(self.dark))
+        for control,name in [(self.search_icon,"search"),(self.hamburger,"menu"),(self.source,"folder"),
+                             (self.import_btn,"import"),
+                             (self.settings,"more")]:
+            control.setIcon(icon(name,self.dark))
+        self.delegate.dark = self.dark
+
+    def update_tags(self):
+        self.extra_tags = {k: tags for k, tags in self.prefs.get("extra_tags", {}).items()
+                           if isinstance(tags, list) and all(isinstance(t,str) for t in tags)}
+        self.tag_counts = self.shelf.tags.copy()
+        for key, tags in self.extra_tags.items():
+            if key in self.shelf.groups:
+                original = {t for d in self.shelf.groups[key] for t in d.tags}
+                self.tag_counts.update(set(tags) - original)
+
+    def update_folders(self):
+        self.update_tags()
+        current = self.folder.currentData()
+        self.folder.clear()
+        self.folder.addItem("所有文件夹","")
+        for folder in sorted(self.shelf.folders):
+            self.folder.addItem(folder,folder)
+        self.folder.setCurrentIndex(max(0,self.folder.findData(current)))
+        n = len(self.shelf.errors)
+        self.stats.setVisible(bool(n))
+        self.stats.setText(f"{n} 项需核对")
+        self.stats.setIcon(icon("alert",self.dark))
+        self.stats.setToolTip("打开资料库概览")
+        self.folder.setVisible(bool(self.shelf.folders) and (self.filters_open or bool(current)))
+
+    def reset(self):
+        self.mode = self.project = ""
+        self.tags.clear()
+        self.query.clear()
+        self.timer.stop()
+        self.folder.setCurrentIndex(0)
+        self.latest.setChecked(False)
+
+    def filter(self, mode="", project=""):
+        self.reveal_results()
+        if not mode and not project:
+            self.reset()
+        self.mode, self.project = mode, project
+        self.list_notes()
+
+    def pending_counts(self):
+        return {mode: len(self.shelf.search(mode=mode, latest=True))
+                for mode in ("待验证", "部分可核对")}
+
+    def open_pending(self, mode):
+        self.reset()
+        self.latest.setChecked(True)
+        self.filter(mode)
+
+    def tag(self, key):
+        if not key:
+            self.tags.clear()
+        else:
+            self.tags.symmetric_difference_update([key])
+        self.list_notes()
+
+    def more_tags(self):
+        value, ok = QInputDialog.getItem(self, "全部标签", "选择或取消标签", sorted(self.tag_counts),0,False)
+        if ok and value:
+            self.tag(value)
+
+    def list_notes(self, keep=False, target=None, follow_latest=False, *, retain_view=False, automatic=False):
+        self.timer.stop()
+        if self.on_home:
+            if keep:
+                self.show_home()
+                return
+            self.leave_home()
+        self.pane.remember()
+        old = self.pane.doc if keep else None
+        self.pane.doc = None
+        favorites = self.prefs.get("starred", [])
+        topics = self.projects().get(self.project) if self.project else favorites if self.mode=="收藏" else None
+        recent = self.prefs.get("recent", {}) if self.mode=="最近阅读" else None
+        self.order.setEnabled(recent is None)
+        try:
+            matches = self.shelf.search(self.query.text(), self.mode, self.tags, self.folder.currentData(),
+                                        topics, recent, self.latest.isChecked(), self.order.currentText(),
+                                        extra_tags=self.extra_tags)
+        except (ValueError, sqlite3.Error):
+            matches = []
+            self.notice("请减少关键词或调整搜索内容。")
+        self.section.setText(self.project or self.mode or ("搜索结果" if self.query.text() else
+                                                         "筛选结果" if self.tags or self.folder.currentData() else "全部资料"))
+        self.section.setToolTip(f"{escape(self.section.text())} · {len(matches)} 个主题")
+        self.order.setVisible(recent is None)
+        self.navigation()
+        self.matches = matches
+        self.update_conditions()
+        wanted = target or old
+        row = next((i for i, d in enumerate(matches) if d.topic_id == wanted.topic_id), 0) if wanted else 0
+        lost = bool(automatic and old and old.record_id not in self.shelf.docs)
+        with QSignalBlocker(self.notes.selectionModel()):
+            self.notes.model().reset_rows(self.shelf, matches, favorites)
+            if matches and not lost:
+                self.notes.setCurrentRow(row)
+        if lost:
+            self.blank(True)
+            self.welcome.setText("正在阅读的版本已不可用")
+            self.instructions.setText("文件可能已移走或暂时无法读取。请检查原件，或在列表中选择其他资料。")
+            return
+        if not matches:
+            self.blank()
+            return
+        selected = matches[row]
+        if target and selected.topic_id == target.topic_id:
+            selected = target
+        elif old and not follow_latest and old.record_id in self.shelf.docs and selected.topic_id == old.topic_id:
+            selected = self.shelf.docs[old.record_id]
+        if retain_view and old and selected.record_id == old.record_id:
+            self.pane.doc = old
+            self.notes.preview(old)
+            return
+        self.show_doc(selected, self.pane.tabs.currentIndex() if old and old.topic_id==selected.topic_id else 0,
+                      visit=target is not None)
+
+    def visit_selected(self, item):
+        if self.pane.doc and item == self.notes.currentItem():
+            self.pane.visit()
+
+    def selected(self, item, previous):
+        if item.isValid():
+            self.notes.preview(None)
+            self.show_doc(self.shelf.docs[item.data(Qt.UserRole)])
+
+    def show_doc(self, meta, tab=0, *, visit=True):
+        self.pane.remember()
+        try:
+            d = self.shelf.current(meta)
+        except Stale:
+            self.pane.doc = None
+            self.blank(True)
+            return
+        self.pages.setCurrentIndex(0)
+        self.pane.open(d,tab)
+        extra = self.extra_tags.get(d.topic_id)
+        if extra:
+            tags = "本机标签    "+"    ".join("#"+t for t in extra)
+            self.pane.meta.setText(self.pane.meta.text()+"     "+tags)
+            self.pane.meta.setToolTip(self.pane.meta.toolTip()+"<br>"+escape(tags))
+        # A filter can find an old version. Show the version being read on the
+        # selected row, retaining the original search hit when leaving this row.
+        self.notes.preview(d)
+        if visit:
+            self.pane.visit()
+        self.statusBar().clearMessage()
+        self.pane.title.setToolTip(escape(f"{d.path.relative_to(self.shelf.root)}  ·  V{d.version}"))
+
+    def locate(self, d):
+        self.reset()
+        self.list_notes(target=d)
+
+    def blank(self, stale=False):
+        self.pages.setCurrentIndex(1)
+        self.stale = stale
+        self.statusBar().clearMessage()
+        self.samples.setVisible(not self.demo)
+        if stale:
+            title, body, action = "原件发生了变化", "请刷新资料库后再打开，未写入任何更改。", "刷新"
+        elif self.mode == "最近阅读" and not self.prefs.get("recent", {}):
+            if self.prefs.get("history", True):
+                title, body, action = "还没有阅读记录", "打开一篇资料阅读后，会在这里显示。", "查看全部资料"
+            else:
+                title, body, action = "阅读历史已关闭", "可在右上角菜单中重新开启阅读历史。", "查看全部资料"
+        elif self.shelf.docs:
+            title, body, action = "没有匹配的资料", "试试其他关键词，或清除分类、标签与目录筛选。", "查看全部资料"
+        elif self.shelf.errors:
+            title, body, action = "有文件需要核对", "暂时没有可读的 Markdown。打开概览查看原因。", "查看概览"
+        else:
+            title, body, action = ("从一份 Markdown 开始", "把 .md 文件拖到窗口，或按 Ctrl + Shift + V 粘贴内容。\n"
+                                   "导入页面提供可复制的 AI 整理指令。\n\n"
+                                   "从「归档」复制 Prompt 发给 AI，再复制回复代码块即可保存。", "导入 Markdown")
+        self.welcome.setText(title)
+        self.instructions.setText(body)
+        self.start.setText(action)
+
+    def first(self):
+        if self.stale:
+            self.refresh()
+        elif self.shelf.docs or self.mode == "最近阅读":
+            self.filter()
+        elif self.shelf.errors:
+            self.health()
+        else:
+            self.import_note()
+
+
+    def notice(self, msg):
+        self.statusBar().showMessage("  "+msg,5000)
+
+    def copy(self, text):
+        QApplication.clipboard().setText(text)
+        self.notice(f"已复制 {len(text)} 个字符")
+
+    def archive_commands(self):
+        first = [("停止接收",self.receiver.cancel),None] if self.receiver.key else []
+        popup(self.commands, first + [
+            ("复制归档提示词    Ctrl + Shift + P",self.receiver.arm),
+            ("文件备用 · 复制下载提示词",lambda:self.receiver.arm(True)),
+            ("预览并导入 Markdown    Ctrl + I", self.import_note),
+            None, ("Codex 手动技能", [
+                ("复制指定 ChatGPT 对话归档指令", self.copy_chatgpt),
+                ("复制保存当前讨论指令", self.copy_save_command),
+                ("复制查找历史指令", lambda: self.copy("$find-discussion "))]),
+            None, ("复制当前资料库路径", lambda: self.copy(str(self.shelf.root))),
+            ("查看调用条件与保存位置", self.archive_status)])
+
+    def archive_status(self):
+        try:
+            folder = codex_home() / "skills"
+            states = []
+            for name in ("save-discussion", "find-discussion"):
+                path = folder / name / "SKILL.md"
+                try:
+                    files11._local(path)
+                    for parent in reversed(path.parents):
+                        regular(parent, True)
+                    regular(path)
+                    state = "已找到技能文件"
+                except (OSError, Refused, ValueError):
+                    state = "未找到可用文件"
+                states.append(f"{name}　{state}")
+            detail = "\n".join(states)
+        except (OSError, Refused, ValueError, RuntimeError):
+            detail = "无法检查技能目录，请核对 CODEX_HOME 与本机安装。"
+        tell(self, "调用条件与保存位置",
+             f"桌面当前资料库\n{self.shelf.root}\n\n{detail}\n\n"
+             "桌面只能检查本机文件。技能和 ChatGPT 历史能否在本轮使用，请在本机 Codex 核对。"
+             "无法读取时，可用 AI 整理指令生成 Markdown 再导入。\n\n"
+             "复制指令不会保存。发送后请核对回执中的文件路径和版本，若与当前库不同，请按 Ctrl + O 打开对应目录。")
+
+    def copy_chatgpt(self, source=""):
+        self.copy("$save-discussion 保存ChatGPT对话 " + source)
+        hint = "核对原对话链接" if source else "补上链接或准确标题"
+        self.notice(f"已复制指令，请在本机 Codex {hint}后发送。保存位置以回执为准。")
+
+    def copy_save_command(self):
+        try:
+            skill = codex_home()/"skills/save-discussion/SKILL.md"
+            files11._local(skill)
+            link = skill.as_posix()
+            # Keep the selector on one line, within the manual command parser's limit.
+            if len(link) > 1024 or any(
+                not re.fullmatch(r"[\w. -]+|[\w-]{1,6}~[1-9][0-9]{0,5}(?:\.[\w-]{1,3})?", part)
+                or part.endswith((" ", "."))
+                or (os.name == "nt" and os.path.isreserved(part)) for part in skill.parts[1:]
+            ):
+                raise Refused("技能路径包含特殊字符或过长。")
+            for parent in reversed(skill.parents):
+                regular(parent, True)
+            regular(skill)
+        except (OSError, Refused, ValueError, RuntimeError):
+            tell(self, "未复制保存讨论指令",
+                 "未找到可用的本机 save-discussion 技能。请按项目 README 的“安装与维护”在本机安装并重启 Codex。\n"
+                 "若已安装，请检查 CODEX_HOME 是否指向本机绝对目录，路径中请避免特殊字符。剪贴板未更改。")
+            return
+        self.copy(f"[$save-discussion]({link}) 请按链接中的本机技能整理并保存本次讨论。")
+        self.notice("已复制保存讨论指令，请回到原 Codex 对话粘贴并发送。")
+
+    def focus_query(self):
+        if self.on_home:
+            self.filter()
+        self.reveal_results()
+        self.query.setFocus()
+        self.query.selectAll()
+
+    def toggle_rail(self):
+        if self.middle.isHidden() and not self.on_home:
+            self.reveal_results()
+            self.rail.show()
+            return
+        self.rail.setVisible(not self.rail.isVisible())
+
+    def toggle_dark(self):
+        self.dark = not self.dark
+        self.prefs.set("dark",self.dark,True)
+        self.appearance()
+        self.update_folders()
+        self.list_notes(True)
+
+    def scale(self, delta):
+        self.size_px = max(12,min(24,self.size_px+delta))
+        self.prefs.set("size",self.size_px,True)
+        self.list_notes(True)
+
+    def options(self):
+        resume = self.prefs.get("resume",False)
+        actions = []
+        if not self.on_home:
+            actions.append(("返回首页    Alt + Home",self.show_home))
+        actions += [("打开资料库    Ctrl + O",self.choose),
+                    ("返回资料库" if self.demo else "体验示例库",self.examples)]
+        if self.demo:
+            actions += [("复制保存讨论指令",self.copy_save_command),
+                        ("复制 AI 整理指令",lambda:self.copy(prompt()))]
+        actions.append(None)
+        if not self.on_home and self.pane.doc:
+            actions.append(("结束专注阅读" if self.middle.isHidden() else "专注阅读",self.focus_reading))
+        actions.append(("切换浅色模式" if self.dark else "切换深色模式",self.toggle_dark))
+        reading = [("启动时打开首页" if resume else "启动时继续上次阅读",lambda:self.set_resume(not resume)),
+                   ("增大正文字号    Ctrl + =",lambda:self.scale(1)),
+                   ("减小正文字号    Ctrl + -",lambda:self.scale(-1)),
+                   ("显示或隐藏侧栏    Ctrl + B",self.toggle_rail), None,
+                   ("关闭阅读历史" if self.prefs.get("history",True) else "开启阅读历史",self.history),
+                   ("清空阅读历史",self.forget)]
+        library = [("资料库概览与异常",self.health), ("刷新    F5",self.refresh)]
+        if not self.demo:
+            library += [("备份全部 Markdown 到 ZIP",self.backup), None,
+                        ("完整重建索引", lambda:self.refresh(True))]
+            if self.prefs.path:
+                library.append(("关闭并清除此库的索引缓存" if self.shelf.cache_enabled else
+                                "启用本地索引缓存", self.toggle_cache))
+        actions += [("阅读设置",reading), ("资料库管理",library)]
+        if self.project:
+            actions.append(("移除当前专题",self.remove_project))
+        popup(self.settings,actions)
+
+    def toggle_cache(self):
+        if self.demo or not self.prefs.path:
+            return
+        enable = not self.shelf.cache_enabled
+        ok = self.shelf.set_cache(self.prefs.path.parent if enable else None)
+        self.prefs.set("cache", enable and ok)
+        self.update_folders()
+        if ok:
+            self.notice("已启用本地索引缓存" if enable else "已关闭并清除此库的索引缓存")
+        else:
+            self.notice("无法启用索引缓存。" if enable else "已关闭索引缓存，未能确认清除结果。")
+
+    def focus_reading(self):
+        if self.on_home:
+            return
+        if self.middle.isHidden():
+            self.reveal_results()
+        else:
+            self.rail_before_focus = not self.rail.isHidden()
+            self.middle.hide()
+            self.rail.hide()
+
+    def reveal_results(self):
+        if self.middle.isHidden() and not self.on_home:
+            self.middle.show()
+            self.rail.setVisible(getattr(self, "rail_before_focus", True))
+
+    def history(self):
+        enabled = not self.prefs.get("history",True)
+        self.prefs.set("history",enabled)
+        if not enabled:
+            self.prefs.clear_recent()
+        self.list_notes(keep=True)
+
+    def forget(self):
+        self.prefs.clear_recent()
+        if self.on_home:
+            self.show_home()
+        elif self.mode=="最近阅读":
+            self.pane.doc = None
+            self.list_notes()
+        self.notice("已清空阅读历史")
+
+    def choose(self):
+        path = QFileDialog.getExistingDirectory(self,"打开 Markdown 资料库", "",
+                QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks)
+        if path:
+            try:
+                self.load(Path(path), startup=True)
+                self.prefs.set("root",path,True)
+            except FAILURES as exc:
+                tell(self,"无法打开资料库",str(exc))
+
+    def examples(self):
+        try:
+            if not self.demo:
+                self.load(SAMPLES,True,startup=True)
+            elif self.previous:
+                self.load(self.previous, startup=True)
+            else:
+                self.choose()
+        except FAILURES as exc:
+            tell(self,"无法打开资料库",str(exc))
+
+    def health(self):
+        s = self.shelf
+        pending = self.pending_counts()
+        message = ["示例资料库" if self.demo else str(s.root),
+                   "示例只读" if self.demo else "自动刷新    ·    "+("本地索引缓存" if s.cache_enabled else "内存索引"), "",
+                   f"{len(s.groups)} 个主题，{len(s.docs)} 份 Markdown，{len(self.tag_counts)} 个标签",
+                   f"{len(s.search(mode='多版本'))} 个多版本主题",
+                   f"各主题最新版中，{pending['部分可核对']} 个有对话缺口，{pending['待验证']} 个包含待验证事项",
+                   "", f"需核对 {len(s.errors)} 项" if s.errors else "本次扫描未发现异常", *s.errors[:25]]
+        if len(s.errors)>25:
+            message.append("仅列出前 25 项")
+        tell(self,"资料库概览", "\n".join(message))
+
+    def refresh(self, force=False, *, automatic=False):
+        try:
+            old = self.pane.doc
+            errors = self.shelf.errors
+            follow = bool(old and old.topic_id in self.shelf.groups and self.pane.is_latest())
+            chain = self.shelf.groups.get(old.topic_id) if old else None
+            broken = bool(old and old.topic_id in self.shelf.broken)
+            n, removed = self.shelf.refresh(force, automatic=automatic)
+            if automatic and not n and not removed and errors == self.shelf.errors:
+                return
+            self.update_folders()
+            retain = bool(automatic and old and chain == self.shelf.groups.get(old.topic_id)
+                          and broken == (old.topic_id in self.shelf.broken))
+            self.list_notes(keep=True,follow_latest=follow,retain_view=retain,automatic=automatic)
+            if old and old.record_id not in self.shelf.docs:
+                self.notice("原件已移走或无法读取。请核对文件及资料库概览。")
+            else:
+                prefix = "自动刷新" if automatic else "已处理"
+                self.notice(f"{prefix} {n} 份文件，移除 {removed} 条索引，需核对 {len(self.shelf.errors)} 项")
+        except FAILURES as exc:
+            if automatic:
+                self.notice("无法自动刷新，请检查当前资料库后按 F5 重试。")
+            else:
+                tell(self,"无法刷新",str(exc))
+
+    def dragEnterEvent(self, event):
+        if not self.demo and dropped_file(event.mimeData()):
+            event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        path = dropped_file(event.mimeData())
+        if not self.demo and path:
+            event.acceptProposedAction()
+            QTimer.singleShot(0, self, lambda:self.import_note(path))
+
+    def import_note(self, path=None, paste=False, *, raw=None):
+        if self.demo:
+            return
+        self.receiver.stop()
+        dialog = Importer(self)
+        if raw is not None:
+            dialog.populate(raw)
+        elif path:
+            dialog.open_file(path)
+        elif paste:
+            dialog.paste()
+        if dialog.exec() and dialog.saved:
+            try:
+                self.shelf.refresh()
+                self.update_folders()
+                self.locate(self.shelf.docs[dialog.saved.record_id])
+                self.notice(("已打开   " if dialog.copies else "已保存   ")+str(dialog.saved.path))
+            except (*FAILURES, KeyError):
+                tell(self,"请核对资料库","未能刷新索引，请核对文件。\n"+str(dialog.saved.path))
+        elif dialog.reindexed:
+            self.refresh()
+        dialog.deleteLater()
+
+    def new_note(self):
+        if self.demo:
+            self.examples()
+        else:
+            self.edit()
+
+    def edit(self, existing=False, duplicate=False):
+        if self.demo:
+            return
+        try:
+            original = self.shelf.current(self.pane.doc) if existing or duplicate else None
+        except Stale:
+            tell(self,"请先刷新","原件已变化，请按 F5 刷新后重试。")
+            return
+        revision = bool(existing and local(original) and self.pane.is_latest())
+        editor = Editor(self,self.shelf,self.dark,original,revision,self.folder.currentData())
+        if editor.exec() and editor.saved:
+            try:
+                self.shelf.refresh()
+                self.update_folders()
+                self.locate(self.shelf.docs[editor.saved.record_id])
+                self.notice("已保存   "+str(editor.saved.path))
+            except (*FAILURES, KeyError):
+                tell(self,"文件已写入","未能刷新索引，请核对文件。\n"+str(editor.saved.path))
+        editor.deleteLater()
+
+    def add_project(self):
+        name, ok = QInputDialog.getText(self,"新建专题","输入专题名称，当前主题将加入专题。")
+        name = name.strip()
+        if ok and name:
+            if len(name)>30 or name in self.projects():
+                tell(self,"无法建立专题","名称已使用或超过 30 字。")
+                return
+            self.project_toggle(name)
+
+    def project_toggle(self, name):
+        projects = self.projects()
+        ids = projects.setdefault(name,[])
+        if self.pane.doc:
+            key = self.pane.doc.topic_id
+            if key in ids:
+                ids.remove(key)
+            else:
+                ids.append(key)
+        self.prefs.set("projects",projects)
+        self.list_notes(keep=True)
+
+    def remove_project(self):
+        if self.project and tell(self,"移除专题","只删除专题分组，保留所有资料文件。确定移除？",True):
+            projects = self.projects()
+            projects.pop(self.project,None)
+            self.prefs.set("projects",projects)
+            self.filter()
+
+    def export(self, standard=False):
+        name = "标准记录.md" if standard else "正文.md"
+        path, _ = QFileDialog.getSaveFileName(self,"导出到资料库外的新文件",name,"Markdown (*.md)",
+                                              options=QFileDialog.DontConfirmOverwrite)
+        if path:
+            try:
+                exports.export(self.shelf,self.pane.doc,Path(path),standard=standard)
+                self.notice("标准副本已导出" if standard else "正文已导出")
+            except FAILURES as exc:
+                tell(self,"导出未完成",str(exc) or "请刷新后重试。")
+
+    def backup(self):
+        if self.demo:
+            return
+        path,_ = QFileDialog.getSaveFileName(self,"备份到库外新文件，仅含 Markdown","知识库备份.zip","ZIP (*.zip)",
+                                             options=QFileDialog.DontConfirmOverwrite)
+        if path:
+            try:
+                n = exports.backup(self.shelf,Path(path))
+                self.notice(f"已备份 {n} 份 Markdown，保留相对路径，不含附件和设置。")
+            except FAILURES as exc:
+                tell(self,"备份未完成",str(exc) or "请刷新后重试。")
+            self.update_folders()
+            self.list_notes(True)
+
+    def closeEvent(self, event):
+        self.receiver.stop()
+        self.watch.stop()
+        self.timer.stop()
+        self.pane.remember()
+        self.session.close()
+        self.real.close()
+        self.shelf.close()
+        super().closeEvent(event)

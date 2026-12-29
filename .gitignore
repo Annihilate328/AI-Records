@@ -1,0 +1,27 @@
+# Keep local records, exports, and backups out of version control.
+/data/
+/imports/
+/exports/
+/backups/
+*.sqlite*
+*.db
+*.db-*
+
+# Machine-specific secrets and session state.
+.env
+.env.*
+!.env.example
+.pw-handoff/
+Thumbs.db
+Desktop.ini
+/.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+/build/
+/release/
+/dist/
+*.spec
+
+# Retired local ChatGPT instruction experiment
+/AI-Records-ChatGPT.txt
