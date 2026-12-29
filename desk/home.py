@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QSizePolicy
 
 from desk.pane import combo
+from desk.filters import caption
 from desk.widgets import box, btn, clear_layout, icon, label
 
 
@@ -98,7 +99,7 @@ class Home(QScrollArea):
             row.addWidget(label("待处理", "meta"))
             for name, count, slot in actions:
                 if count:
-                    row.addWidget(btn(f"{name}  {count:,}  →", slot, "flat"))
+                    row.addWidget(btn(f"{caption(name)}  {count:,}  →", slot, "flat"))
             row.addStretch()
             self.main.addWidget(frame)
 

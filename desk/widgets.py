@@ -18,6 +18,7 @@ from desk.theme import LIGHT, palette
 
 ASSETS = Path(__file__).parent/"assets"
 ICONS = {
+"trash":"M3 6H21M9 6V3H15V6M5 6L6 21H18L19 6M10 10V17M14 10V17",
 "filter":"M3 5H21L14 13V19L10 21V13Z",
 "home":"M3 10L12 3L21 10V21H15V14H9V21H3Z",
 "import":"M12 3V15M7 10L12 15L17 10M4 15V20H20V15",
@@ -141,6 +142,19 @@ QPushButton#nav,QPushButton#navCurrent {text-align:left;border:0px;background:tr
 QPushButton#nav:hover,QPushButton#flat:hover {background:@hover;}
 QPushButton#navCurrent {background:@active;color:@accent;font-weight:600;}
 QPushButton#flat {background:transparent;border:0px;padding:6px 7px;}
+QPushButton#groupTitle {text-align:left;background:transparent;color:@muted;border:0px;font-size:13px;font-weight:600;padding:6px 8px;}
+QPushButton#groupTitle:hover {background:@hover;color:@ink;}
+#filterHead {border-bottom:1px solid @border;}
+#filterFoot {border-top:1px solid @border;}
+#filterLabel {color:@muted;font-size:13px;}
+QPushButton#filterButton {padding:8px 12px;}
+QPushButton#filterButton:checked {border-color:@accent;color:@accent;}
+QPushButton#facet {background:@rail;padding:5px 8px;border:1px solid @border;}
+QPushButton#facet:hover {background:@hover;border-color:@outline;}
+QPushButton#facet:checked {background:@active;color:@accent;border-color:@outline;font-weight:600;}
+QPushButton#filterChip {background:@active;color:@accent;border:1px solid transparent;font-size:12px;padding:2px 6px;}
+QPushButton#filterChip:hover {border-color:@outline;}
+QPushButton#facet:focus,QPushButton#filterChip:focus,QPushButton#groupTitle:focus {border:1px solid @coral;}
 QLineEdit,QPlainTextEdit,QComboBox {border:1px solid @border;padding:6px 9px;border-radius:7px;}
 QTextBrowser,QLineEdit,QPlainTextEdit,QComboBox {selection-background-color:@button;selection-color:white;}
 QLineEdit#search {background:@rail;padding:8px 11px;border-radius:9px;}

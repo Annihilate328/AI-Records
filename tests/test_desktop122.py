@@ -52,7 +52,9 @@ class InteractionTests(unittest.TestCase):
             self.flush()
             rects = [w.nav.itemAt(i).widget().geometry() for i in range(w.nav.count())
                      if w.nav.itemAt(i).widget()]
-            self.assertGreater(len(rects),14)
+            self.assertEqual(len(rects),5)
+            self.assertTrue(w.filter_panel.isVisible())
+            self.assertEqual(w.filter_panel.scroll.horizontalScrollBar().maximum(),0)
             self.assertTrue(all(a.bottom()<b.top() for a,b in zip(rects,rects[1:])))
             self.assertGreaterEqual(w.nav.parentWidget().height(),rects[-1].bottom())
 

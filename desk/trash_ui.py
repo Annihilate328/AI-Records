@@ -46,7 +46,7 @@ def remove(w, docs):
         w.refresh(True)
         tell(w, "请核对文件", str(exc) or "操作未完成，请检查回收站。")
         return False
-    changed(w, f"已移入回收站 · {len(docs)} 份文件，可在资料库管理中恢复")
+    changed(w, f"已移入回收站 · {len(docs)} 份文件，可在侧栏底部的回收站中恢复")
     return True
 
 

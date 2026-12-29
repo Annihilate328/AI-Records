@@ -9,15 +9,15 @@
 
 <p align="center">在原对话里让 AI 整理，复制一次结果，保存到自己的电脑。<br>以后可以离线搜索、对比版本，也可以用其他编辑器打开原件。</p>
 
-<p align="center"><strong><a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.4/AI-Records-Setup-v1.6.4-Windows-x64.exe">下载 Windows 安装器</a></strong>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.4/AI-Records-Desktop-v1.6.4-Windows-x64.exe">免安装版</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/tag/v1.6.4">发行说明与校验值</a></p>
+<p align="center"><strong><a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5/AI-Records-Setup-v1.6.5-Windows-x64.exe">下载 Windows 安装器</a></strong>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5/AI-Records-Desktop-v1.6.5-Windows-x64.exe">免安装版</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/tag/v1.6.5">发行说明与校验值</a></p>
 
-<p align="center">Windows x64 · 正式版 V1.6.4 · 桌面版无需 Python 或 Codex</p>
+<p align="center">Windows x64 · 正式版 V1.6.5 · 桌面版无需 Python 或 Codex</p>
 
-![搜索“咖啡 水温”，在右侧阅读找到的记录](docs/releases/v1.6.2/found.png)
+![在「生活技巧」专题筛选教程和有历史版本的资料](docs/releases/v1.6.5/filters.png)
 
-[第一次归档](#第一次归档) · [查找与续存](#查找与续存) · [专题与资料整理](#专题与资料整理) · [删除与恢复](#删除与恢复) · [手动导入](#手动导入) · [Codex 技能](#codex-技能) · [备份与迁移](#备份与迁移)
+[第一次归档](#第一次归档) · [搜索与筛选](#搜索与筛选) · [查找与续存](#查找与续存) · [专题与资料整理](#专题与资料整理) · [删除与恢复](#删除与恢复) · [手动导入](#手动导入) · [Codex 技能](#codex-技能) · [备份与迁移](#备份与迁移)
 
-> **V1.6.4 新增**　直接在专题里加入、移出资料，或批量整理收藏和本机标签。[查看更新说明](docs/releases/v1.6.4/README.md)
+> **V1.6.5 新增**　侧栏选范围，搜索框旁点「筛选」。归档和导入统一在「归档」，切换资料库与备份移到左下角「资料库」。[查看本版变化](docs/releases/v1.6.5/README.md)
 
 ## 第一次归档
 
@@ -27,7 +27,7 @@
 
 ### 1. 在 AI Records 复制提示词
 
-打开目标资料库，点 **复制归档提示词**，或按 `Ctrl + Shift + P`。首次使用时确认接收范围。顶部会显示目标资料库和剩余时间，保持程序运行即可。
+打开目标资料库，点 **归档 → 复制归档提示词**，或按 `Ctrl + Shift + P`。首次使用时确认接收范围。顶部会显示目标资料库和剩余时间，保持程序运行即可。
 
 ### 2. 回到要保存的原对话
 
@@ -48,9 +48,26 @@
 
 </details>
 
+## 搜索与筛选
+
+**在某个专题里找资料**　先点侧栏的专题，再按 `Ctrl + K` 搜索。点搜索框旁的「筛选」打开右侧面板，条件一选中，列表就会更新。选中记录或点「查看结果」即可回到阅读页。
+
+例如在「生活技巧」中选择「教程」和「有历史版本」，列表只保留这个专题里有多个版本的教程。再点「我的收藏」，就能用同样的条件查看收藏。
+
+| 想查什么 | 怎么选 |
+| --- | --- |
+| 教程或讨论 | 同时选「教程」「讨论」，两种类型都能找到 |
+| 外部导入、有待办的记录 | 同时选「外部导入」「待验证」。对话内容缺失另选「对话有缺口」 |
+| 指定标签或文件夹 | 输入标签名再点选，多选需全部具备。选择目录会包含子文件夹 |
+| 旧版里提到的内容 | 默认查全部版本。勾选「只查最新版」可排除历史命中 |
+
+列表上方会显示已选条件。点单项的 **×** 移除该条件，点 **+数字** 查看其余条件。「清除筛选」保留搜索词和浏览范围。要从全库重新开始，点「全部资料」，清除筛选并清空搜索框。回首页或切换资料库会重置这次搜索。
+
+![筛选收起后，已选条件仍显示在资料列表上方](docs/releases/v1.6.5/refined.png)
+
 ## 查找与续存
 
-按 `Ctrl + K`，输入还记得的几个词，例如 `咖啡 水温`。多个词需要出现在同一版本里。想找上次修改前的数据，取消勾选「仅最新版」，打开结果后切换历史版本查看差异。
+按 `Ctrl + K`，输入还记得的几个词，例如 `咖啡 水温`。关键词和筛选条件需要在同一版本命中。每个主题只显示一次，打开结果后可切换版本查看差异。
 
 继续聊完后，再按上面的步骤归档一次。假设上次记录的是 92°C，这次调整到了 90°C，可以这样处理。
 
@@ -75,7 +92,7 @@
 
 | 想做什么 | 从哪里操作 |
 | --- | --- |
-| 建一个空专题 | 点侧栏「新建专题」，输入名称。不会自动加入当前阅读的资料 |
+| 建一个空专题 | 点侧栏「我的专题」旁的「＋」，输入名称。点「我的专题」可收起或展开。不会自动加入当前阅读的资料 |
 | 加入已有资料 | 打开专题 →「加入资料」。可在全库中搜索，勾选一条或多条后确认。已有成员会自动排除 |
 | 移出资料 | 打开专题 →「移出资料」，或右键记录选「移出当前专题」。其他专题、原文件和历史版本都保留 |
 | 重命名或删除专题 | 选「管理 ▾」或侧栏专题旁的「…」。删除专题只会解除该组的关联，不会把资料送进回收站 |
@@ -87,7 +104,6 @@
 <details>
 <summary>查看专题、单条和批量整理界面</summary>
 
-![在专题中加入和移出资料](docs/releases/v1.6.4/projects.png)
 ![管理单条记录的所属专题、收藏和本机标签](docs/releases/v1.6.4/record.png)
 ![筛选结果中的批量整理](docs/releases/v1.6.4/batch.png)
 
@@ -118,7 +134,7 @@
 
 ## 手动导入
 
-已有 Markdown 文件可以直接拖进窗口。要从剪贴板导入，按 `Ctrl + I`，粘贴后检查预览再确认。单次文件上限为 2 MiB。[查看 Markdown 示例](desk/assets/example.md)
+可拖入文件，或点「归档 → 预览并导入 Markdown」（`Ctrl + I`）。已有剪贴板内容时，选「归档 → 粘贴 Markdown」（`Ctrl + Shift + V`），检查预览后确认。单次文件上限为 2 MiB。[查看 Markdown 示例](desk/assets/example.md)
 
 <details>
 <summary>复制后没有入库、回复太长或搜不到旧记录？</summary>
@@ -128,7 +144,7 @@
 | 复制后没反应 | 查看顶部是否还在等待。重新复制本次回复的完整代码块。重复复制提示词不会延长 15 分钟的接收时间 |
 | 已超时，或 AI 漏了标记 | 用 `Ctrl + I` 手动导入。若传输标记残缺，去掉首尾传输注释，保留 Markdown 正文和文件头 |
 | 回复太长，代码块被截断 | 在「归档」里选「文件备用」，将生成的 Markdown 按原名下载到系统下载目录，再复制单行 `AR:FILE` 指令。若文件改过名，直接拖入预览 |
-| 搜不到旧记录 | 核对当前资料库，点「全部资料」清除筛选，取消「仅最新版」。在外部改过文件时按 `F5` 刷新 |
+| 搜不到旧记录 | 核对当前资料库，点「全部资料」，再清除筛选并检查搜索词。在外部改过文件时按 `F5` 刷新 |
 
 </details>
 
@@ -139,7 +155,7 @@
 
 如果经常在本机 Codex 里工作，可以选装两个手动技能。普通 ChatGPT 对话继续使用[归档提示词](#第一次归档)。
 
-准备好 Python 3.14 和 Codex CLI，打开目标资料库，选择「… → Codex 集成 → 安装或修复」。安装会联网下载依赖并注册本地 MCP。完成后完全退出并重启 Codex，在新对话里先运行自检。
+准备好 Python 3.14 和 Codex CLI，打开目标资料库，选择「归档 → Codex 手动技能 → 安装与检测… → 安装或修复」。安装会联网下载依赖并注册本地 MCP。完成后完全退出并重启 Codex，在新对话里先运行自检。
 
 | 在本机 Codex 输入 | 用途 |
 | --- | --- |
@@ -154,22 +170,22 @@
 
 ## 备份与迁移
 
-- **日常备份**　打开「… → 资料库管理 → 备份全部 Markdown 到 ZIP」。这份备份不含回收站。
+- **日常备份**　打开左下角「资料库 → 备份全部 Markdown 到 ZIP」。这份备份不含回收站。
 - **换电脑或换硬盘**　退出程序，复制整个资料库，包括附件和隐藏目录。回收站位于库内的 `.ar-trash`。重新打开程序，按 `Ctrl + O` 选择新目录。
 - **隐私**　只有主动开启接收后，程序才会在 15 分钟内检查新复制的文本。普通文本不会保存或上传。接收成功、切库、关闭程序或手动停止都会结束接收。发送给 AI 的内容由对应服务处理。
-- **本机数据**　Markdown、回收站、备份和搜索缓存均为明文。索引与偏好位于 `%LOCALAPPDATA%\AIRecordsDesk`，可在「资料库管理」关闭并清除当前库的索引缓存。
+- **本机数据**　Markdown、回收站、备份和搜索缓存均为明文。索引与偏好位于 `%LOCALAPPDATA%\AIRecordsDesk`，可在左下角「资料库」关闭并清除当前库的索引缓存。
 
 <details>
 <summary>安装位置、离线包、校验、升级与卸载</summary>
 
 安装器只为当前用户安装。默认程序目录为 `%LOCALAPPDATA%\Programs\AI Records`，可改到其他本机固定磁盘。升级前先备份资料库、退出旧版，选择原安装位置。
 
-需要手册和示例时，下载 [Windows 完整 ZIP](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.4/AI-Records-v1.6.4-Windows-x64.zip)，全部解压后运行安装器或 `AI知识库.exe`。GitHub 自动打包的 Source code 仅含源码。
+需要手册和示例时，下载 [Windows 完整 ZIP](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5/AI-Records-v1.6.5-Windows-x64.zip)，全部解压后运行安装器或 `AI知识库.exe`。GitHub 自动打包的 Source code 仅含源码。
 
-当前安装器未签名。下载后可在 PowerShell 运行以下命令，并与[同版 SHA256SUMS.txt](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.4/SHA256SUMS.txt) 对照。
+当前安装器未签名。下载后可在 PowerShell 运行以下命令，并与[同版 SHA256SUMS.txt](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5/SHA256SUMS.txt) 对照。
 
 ```powershell
-Get-FileHash .\AI-Records-Setup-v1.6.4-Windows-x64.exe -Algorithm SHA256
+Get-FileHash .\AI-Records-Setup-v1.6.5-Windows-x64.exe -Algorithm SHA256
 ```
 
 卸载前若不再使用 Codex 技能，先从集成面板移除。安装版可从 Windows「设置 → 应用 → 安装的应用」卸载，免安装版退出后移走 EXE 即可。资料库和偏好会保留。

@@ -58,12 +58,15 @@ class LibraryTests(unittest.TestCase):
                 if b.isVisible() and b.text().startswith(mode+"  ")]
 
     def click_pending(self, mode):
-        button, = self.home_actions(mode)
-        self.assertEqual(button.text(), f"{mode}  1  →")
+        name = "对话有缺口" if mode == "部分可核对" else mode
+        button, = self.home_actions(name)
+        self.assertEqual(button.text(), f"{name}  1  →")
         QTest.mouseClick(button, Qt.LeftButton)
         self.assertFalse(self.w.on_home)
-        self.assertEqual(self.w.mode, mode)
-        self.assertTrue(self.w.latest.isVisible() and self.w.latest.isChecked())
+        self.assertEqual(self.w.filters, {mode})
+        self.assertTrue(self.w.latest.isChecked())
+        self.assertTrue(self.w.conditions.isVisible())
+        self.assertIn("只查最新版", [t for _, _, t in self.w.active_conditions()])
         self.assertEqual(self.w.notes.count(), 1)
 
     def test_home_refresh_completed_checklist_and_history(self):
@@ -169,12 +172,13 @@ class LibraryTests(unittest.TestCase):
     def test_simple_filters_and_shortcuts(self):
         w = self.window()
         self.assertFalse(w.filters_open)
-        self.assertTrue(w.folder.isHidden())
+        self.assertFalse(w.folder.isVisible())
         self.assertTrue(w.conditions.isHidden())
         self.assertLess(w.nav.count(), 11)
         w.toggle_filters()
         self.app.processEvents()
-        self.assertGreater(w.nav.count(), 14)
+        self.assertLess(w.nav.count(), 11)
+        self.assertEqual(len(w.filter_panel.buttons), 8)
         self.assertTrue(w.folder.isVisible())
         w.filter("讨论")
         w.query.setText("阅读")
@@ -185,7 +189,8 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(w.query.text(), "阅读")
         self.assertEqual(w.tags, set())
         self.assertEqual(w.mode, "")
-        self.assertTrue(w.latest.isVisible())
+        self.assertFalse(w.latest.isVisible())
+        self.assertFalse(w.filters)
         self.assertEqual(w.notes.count(), len(w.shelf.search("阅读")))
         w.query.clear()
         w.list_notes()
@@ -194,7 +199,10 @@ class LibraryTests(unittest.TestCase):
             w.options()
         actions = {k:v for k,v in filter(None,menu.call_args.args[1])}
         self.assertLessEqual(len(actions),9)
-        self.assertIn("完整重建索引",dict(filter(None,actions["资料库管理"])))
+        self.assertNotIn("资料库管理",actions)
+        with patch("desk.window.popup") as menu:
+            w.library_menu()
+        self.assertIn("完整重建索引",dict(filter(None,menu.call_args.args[1])))
         self.assertIn("清空阅读历史",dict(filter(None,actions["阅读设置"])))
 
     def test_empty_home_offers_four_paths_no_empty_stats(self):

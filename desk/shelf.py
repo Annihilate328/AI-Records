@@ -306,7 +306,10 @@ class Shelf:
             "SELECT id FROM notes WHERE "+" AND ".join(condition), params)}
 
     def search(self, q="", mode="", tags=(), folder="", topics=None,
-               recent=None, latest=False, order="最近更新", extra_tags=None):
+               recent=None, latest=False, order="最近更新", extra_tags=None, *, filters=()):
+        """Match any selected kind and all other conditions on one revision per topic."""
+        selected = frozenset(filters) | {mode}
+        kinds = selected.intersection(("教程", "讨论", "混合", "笔记"))
         words = list(dict.fromkeys(normalize(q).split()))
         if len(words) > 24 or "\0" in q:
             raise ValueError("请减少搜索词")
@@ -336,7 +339,7 @@ class Shelf:
         for key, chain in self.groups.items():
             if topics is not None and key not in topics:
                 continue
-            if mode == "多版本" and len(chain) < 2:
+            if "多版本" in selected and len(chain) < 2:
                 continue
             versions = chain[-1:] if latest else chain
             candidates = (sorted(versions, key=lambda x:pos.get(x.record_id,len(pos)))
@@ -346,13 +349,13 @@ class Shelf:
                     continue
                 if folder and not d.path.is_relative_to(self.root/folder):
                     continue
-                if mode == "部分可核对" and d.coverage != "partial":
+                if "部分可核对" in selected and d.coverage != "partial":
                     continue
-                if mode == "外部导入" and d.scope != "外部导入" and not d.portable:
+                if "外部导入" in selected and d.scope != "外部导入" and not d.portable:
                     continue
-                if mode == "待验证" and not self.cache[d.path][3]:
+                if "待验证" in selected and not self.cache[d.path][3]:
                     continue
-                if mode in ("教程", "讨论", "混合", "笔记") and mode != d.kind:
+                if kinds and d.kind not in kinds:
                     continue
                 if wanted and not wanted.issubset(normalize(t) for t in (*d.tags, *extra_tags.get(key, ()))):
                     continue

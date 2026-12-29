@@ -55,7 +55,7 @@ class SaveMenuTests(unittest.TestCase):
         self.tell.assert_not_called()
 
     def test_menu_is_lazy_and_reads_no_content(self):
-        self.assertIn("V1.6.4", self.w.windowTitle())
+        self.assertIn("V1.6.5", self.w.windowTitle())
         with patch("desk.window.codex_home") as home:
             action = self.menu_action()
             home.assert_not_called()
