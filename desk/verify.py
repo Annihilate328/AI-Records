@@ -44,6 +44,21 @@ def run(app, output):
     sys.excepthook = lambda *exc: results["errors"].append("".join(traceback.format_exception(*exc)))
     editor.tell = lambda *args: results["errors"].append(str(args[2]))
     try:
+        from datetime import datetime, timedelta, timezone
+        from zoneinfo import ZoneInfo
+        from importlib.resources import files
+        for key, expected in (("Australia/Sydney", (11, 10)), ("Asia/Shanghai", (8, 8))):
+            region, city = key.split("/")
+            resource = files("tzdata.zoneinfo." + region).joinpath(city)
+            # Exercise packaged data even if a system IANA database is available.
+            with resource.open("rb") as stream:
+                bundled = ZoneInfo.from_file(stream, key=key)
+            check("tzdata " + key, all(
+                datetime(2026, month, 15, tzinfo=timezone.utc).astimezone(zone).utcoffset()
+                == timedelta(hours=hours)
+                for zone in (bundled, ZoneInfo(key))
+                for month, hours in zip((1, 7), expected)
+            ))
         with tempfile.TemporaryDirectory(prefix="ai-desk-") as temp:
             root = Path(temp)/"notes"
             shutil.copytree(SAMPLES,root)

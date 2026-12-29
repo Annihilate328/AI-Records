@@ -849,21 +849,23 @@ class Window(QMainWindow):
         popup(self.settings,actions)
 
     def library_menu(self):
-        items = [("切换资料库    Ctrl + O",self.choose),
-                 ("返回资料库" if self.demo else "体验示例库",self.examples)]
-        if not self.demo:
-            items.extend([("打开所在文件夹",self.open_library_folder),
-                          ("复制当前资料库路径",lambda:self.copy(str(self.shelf.root)))])
-        items.extend([None, ("资料库概览与异常",self.health), ("刷新    F5",self.refresh)])
-        if not self.demo:
-            items.extend([("备份全部 Markdown 到 ZIP",self.backup),
-                          ("完整重建索引", lambda:self.refresh(True))])
-            if self.prefs.path:
-                items.append(("关闭并清除此库的索引缓存" if self.shelf.cache_enabled else
-                              "启用本地索引缓存", self.toggle_cache))
-            if not self.on_home and self.matches:
-                items.extend([None, ("批量删除…", lambda: trash_ui.batch(self))])
-        popup(self.source,items)
+        switch = ("切换资料库    Ctrl + O", self.choose)
+        overview = ("资料库概览与异常" if self.shelf.errors else "资料库概览", self.health)
+        if self.demo:
+            items = [("返回资料库", self.examples), switch] if self.previous else [
+                ("打开资料库    Ctrl + O", self.choose)]
+            popup(self.source, [*items, None, overview])
+            return
+
+        more = [("复制资料库路径", lambda: self.copy(str(self.shelf.root))),
+                ("刷新    F5", self.refresh), None,
+                ("完整重建索引", lambda: self.refresh(True))]
+        if self.prefs.path:
+            more.append(("关闭并清除此库的索引缓存" if self.shelf.cache_enabled else
+                         "启用本地索引缓存", self.toggle_cache))
+        popup(self.source, [switch, ("打开所在文件夹", self.open_library_folder),
+                            ("备份 Markdown 到 ZIP", self.backup), None,
+                            overview, ("更多操作", more)])
 
     def open_library_folder(self):
         root = self.shelf.root

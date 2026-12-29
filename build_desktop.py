@@ -1,5 +1,6 @@
 """Build V1.6.5 from a separate Windows virtual environment."""
 from pathlib import Path
+from importlib.metadata import distribution
 import os
 import subprocess
 import struct
@@ -49,13 +50,13 @@ def build():
     icon = render_logo()
     version = WORK/"version.txt"
     version.write_text("""VSVersionInfo(
-      ffi=FixedFileInfo(filevers=(1,6,5,0), prodvers=(1,6,5,0), mask=0x3f, flags=0x0,
+      ffi=FixedFileInfo(filevers=(1,6,5,1), prodvers=(1,6,5,0), mask=0x3f, flags=0x0,
                         OS=0x40004, fileType=0x1, subtype=0x0, date=(0,0)),
       kids=[StringFileInfo([StringTable('080404B0', [
         StringStruct('FileDescription', 'AI 知识资料库 · 本机 Markdown 阅读与整理'),
         StringStruct('ProductName', 'AI 知识资料库'),
         StringStruct('ProductVersion', '1.6.5'),
-        StringStruct('FileVersion', '1.6.5.0'),
+        StringStruct('FileVersion', '1.6.5.1'),
         StringStruct('OriginalFilename', 'AI知识库.exe')])]),
         VarFileInfo([VarStruct('Translation', [2052,1200])])])""",encoding="utf-8")
     cmd = [sys.executable, "-I", "-B", "-X", "utf8", "-m", "PyInstaller",
@@ -67,6 +68,12 @@ def build():
            "--exclude-module","tkinter","--exclude-module","PySide6.QtNetwork",
            "--exclude-module","PySide6.QtQml","--exclude-module","PySide6.QtQuick",
            "--log-level","WARN"]
+    # PyInstaller's tzdata hook bundles the IANA database and its subpackages.
+    # Include the license texts separately, without local pip installation metadata.
+    tz = distribution("tzdata")
+    for name in ("LICENSE", "LICENSE_APACHE"):
+        license_file = next(p for p in tz.files if p.name == name and "licenses" in p.parts)
+        cmd.extend(["--add-data",str(tz.locate_file(license_file))+";licenses/tzdata"])
     for file in [ROOT/"manage.py",ROOT/"skill_status.py",ROOT/"requirements.txt",
                  *sorted((ROOT/"skills").rglob("*"))]:
         if file.is_file() and file.suffix in (".md",".yaml",".py",".txt"):

@@ -349,6 +349,48 @@ class NavigationTests(unittest.TestCase):
         with patch.object(w, "import_note") as importer:
             paste()
             importer.assert_called_once_with(paste=True)
-        for label in ("切换资料库", "打开所在文件夹", "资料库概览与异常", "刷新", "备份", "完整重建索引"):
+        self.assertEqual(len(library), 5)
+        for label in ("切换资料库", "打开所在文件夹", "资料库概览", "备份", "更多操作"):
             self.assertTrue(any(label in key for key in library), label)
+        more = dict(filter(None, library["更多操作"]))
+        self.assertIn("复制资料库路径", more)
+        self.assertIn("完整重建索引", more)
+        self.assertTrue(any("索引缓存" in key for key in more))
+        self.assertTrue(any("刷新" in key for key in more))
         self.assertTrue(self.sidebar("回收站").isEnabled())
+
+    def test_library_menu_keeps_record_actions_in_the_list_and_handles_errors(self):
+        w = self.w
+        w.browse()
+        menu = w.note_menu()
+        self.assertIn("批量删除…", [a.text() for a in menu.actions()])
+        menu.deleteLater()
+        with patch("desk.window.popup") as popup, patch.object(w, "refresh") as refresh:
+            w.library_menu()
+            library = dict(filter(None, popup.call_args.args[1]))
+            more = dict(filter(None, library["更多操作"]))
+            self.assertFalse(any("删除" in label or "示例" in label for label in (*library, *more)))
+            more["完整重建索引"]()
+            refresh.assert_called_once_with(True)
+            with patch.object(w, "copy") as copy:
+                more["复制资料库路径"]()
+                copy.assert_called_once_with(str(self.root))
+            with patch.object(w.shelf, "errors", ["bad.md"]):
+                w.library_menu()
+                self.assertIn("资料库概览与异常", dict(filter(None, popup.call_args.args[1])))
+
+    def test_readonly_sample_library_has_no_write_or_maintenance_items(self):
+        w = self.w
+        w.examples()
+        self.assertTrue(w.demo)
+        with patch("desk.window.popup") as popup:
+            w.library_menu()
+            actions = dict(filter(None, popup.call_args.args[1]))
+            self.assertEqual(list(actions), ["返回资料库", "切换资料库    Ctrl + O", "资料库概览"])
+            with patch.object(w, "previous", None):
+                w.library_menu()
+                self.assertEqual(list(dict(filter(None, popup.call_args.args[1]))),
+                                 ["打开资料库    Ctrl + O", "资料库概览"])
+            actions["返回资料库"]()
+        self.assertFalse(w.demo)
+        self.assertEqual(w.shelf.root, self.root)

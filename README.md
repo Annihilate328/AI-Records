@@ -9,15 +9,17 @@
 
 <p align="center">在原对话里让 AI 整理，复制一次结果，保存到自己的电脑。<br>以后可以离线搜索、对比版本，也可以用其他编辑器打开原件。</p>
 
-<p align="center"><strong><a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5/AI-Records-Setup-v1.6.5-Windows-x64.exe">下载 Windows 安装器</a></strong>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5/AI-Records-Desktop-v1.6.5-Windows-x64.exe">免安装版</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/tag/v1.6.5">发行说明与校验值</a></p>
+<p align="center"><strong><a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5-r1/AI-Records-Setup-v1.6.5-r1-Windows-x64.exe">下载 Windows 安装器</a></strong>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5-r1/AI-Records-Desktop-v1.6.5-r1-Windows-x64.exe">免安装版</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/tag/v1.6.5-r1">发行说明与校验值</a></p>
 
-<p align="center">Windows x64 · 正式版 V1.6.5 · 桌面版无需 Python 或 Codex</p>
+<p align="center">Windows x64 · V1.6.5 修订版 r1 · 文件版本 1.6.5.1 · 桌面版无需 Python 或 Codex</p>
+
+<p align="center"><a href="docs/manual/README.md"><strong>详细操作手册</strong></a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5-r1/AI-Records-Manual-v1.6.5-r1-zh-CN.pdf">下载离线 PDF</a>　·　<a href="docs/manual/practice.md">用示例练习归档与恢复</a>　·　<a href="docs/manual/reference.md">快捷键与故障排查</a></p>
 
 ![在「生活技巧」专题筛选教程和有历史版本的资料](docs/releases/v1.6.5/filters.png)
 
 [第一次归档](#第一次归档) · [搜索与筛选](#搜索与筛选) · [查找与续存](#查找与续存) · [专题与资料整理](#专题与资料整理) · [删除与恢复](#删除与恢复) · [手动导入](#手动导入) · [Codex 技能](#codex-技能) · [备份与迁移](#备份与迁移)
 
-> **V1.6.5 新增**　侧栏选范围，搜索框旁点「筛选」。归档和导入统一在「归档」，切换资料库与备份移到左下角「资料库」。[查看本版变化](docs/releases/v1.6.5/README.md)
+> **这次修订**　「资料库」保留五个常用入口，刷新和索引维护收进「更多操作」。程序内置时区数据。从原版升级，请退出旧版，运行上方的修订版安装器，选择「升级或修复」。[查看修订说明](docs/releases/v1.6.5-r1/README.md)
 
 ## 第一次归档
 
@@ -170,22 +172,26 @@
 
 ## 备份与迁移
 
-- **日常备份**　打开左下角「资料库 → 备份全部 Markdown 到 ZIP」。这份备份不含回收站。
+文件版本 1.6.5.1 精简了左下角「资料库」菜单。切换资料库、打开所在文件夹、备份和概览都在第一层。复制路径、刷新和索引维护放在「更多操作」中。桌面版内置时区数据，无需单独安装。
+
+- **日常备份**　打开左下角「资料库 → 备份 Markdown 到 ZIP」。这份备份不含回收站。
 - **换电脑或换硬盘**　退出程序，复制整个资料库，包括附件和隐藏目录。回收站位于库内的 `.ar-trash`。重新打开程序，按 `Ctrl + O` 选择新目录。
 - **隐私**　只有主动开启接收后，程序才会在 15 分钟内检查新复制的文本。普通文本不会保存或上传。接收成功、切库、关闭程序或手动停止都会结束接收。发送给 AI 的内容由对应服务处理。
-- **本机数据**　Markdown、回收站、备份和搜索缓存均为明文。索引与偏好位于 `%LOCALAPPDATA%\AIRecordsDesk`，可在左下角「资料库」关闭并清除当前库的索引缓存。
+- **本机数据**　Markdown、回收站、备份和搜索缓存均为明文。索引与偏好位于 `%LOCALAPPDATA%\AIRecordsDesk`，可在左下角「资料库 → 更多操作」关闭并清除当前库的索引缓存。
 
 <details>
 <summary>安装位置、离线包、校验、升级与卸载</summary>
 
+从原版升级后，窗口仍显示 V1.6.5。打开主程序的「属性 → 详细信息」，文件版本应为 1.6.5.1。请使用配套安装器，避免直接替换安装目录中的单个 EXE。
+
 安装器只为当前用户安装。默认程序目录为 `%LOCALAPPDATA%\Programs\AI Records`，可改到其他本机固定磁盘。升级前先备份资料库、退出旧版，选择原安装位置。
 
-需要手册和示例时，下载 [Windows 完整 ZIP](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5/AI-Records-v1.6.5-Windows-x64.zip)，全部解压后运行安装器或 `AI知识库.exe`。GitHub 自动打包的 Source code 仅含源码。
+需要手册和示例时，下载 [Windows 完整 ZIP](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5-r1/AI-Records-v1.6.5-r1-Windows-x64.zip)，全部解压后运行安装器或 `AI知识库.exe`。完整包根目录附有离线 PDF，分册入口在 `docs/manual/README.md`。GitHub 自动生成的 Source code 供自行构建。
 
-当前安装器未签名。下载后可在 PowerShell 运行以下命令，并与[同版 SHA256SUMS.txt](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5/SHA256SUMS.txt) 对照。
+当前安装器未签名。下载后可在 PowerShell 运行以下命令，并与[同版 SHA256SUMS.txt](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5-r1/SHA256SUMS.txt) 对照。
 
 ```powershell
-Get-FileHash .\AI-Records-Setup-v1.6.5-Windows-x64.exe -Algorithm SHA256
+Get-FileHash .\AI-Records-Setup-v1.6.5-r1-Windows-x64.exe -Algorithm SHA256
 ```
 
 卸载前若不再使用 Codex 技能，先从集成面板移除。安装版可从 Windows「设置 → 应用 → 安装的应用」卸载，免安装版退出后移走 EXE 即可。资料库和偏好会保留。

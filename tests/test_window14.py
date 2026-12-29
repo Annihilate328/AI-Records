@@ -202,7 +202,8 @@ class LibraryTests(unittest.TestCase):
         self.assertNotIn("资料库管理",actions)
         with patch("desk.window.popup") as menu:
             w.library_menu()
-        self.assertIn("完整重建索引",dict(filter(None,menu.call_args.args[1])))
+        library = dict(filter(None,menu.call_args.args[1]))
+        self.assertIn("完整重建索引",dict(filter(None,library["更多操作"])))
         self.assertIn("清空阅读历史",dict(filter(None,actions["阅读设置"])))
 
     def test_empty_home_offers_four_paths_no_empty_stats(self):
