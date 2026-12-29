@@ -360,6 +360,20 @@ def run(app, output):
             w.filter("待验证")
             check("pending history retained",w.pane.doc.record_id==old.record_id and
                   "[ ] 阅读第七章" in old.path.read_text("utf8"))
+            from desk import trash, trash_ui
+            chain = w.shelf.groups[old.topic_id]
+            check("recycle menu", bool(trash_ui.entries(w, w.pane.doc)))
+            before = {d.path:d.path.read_bytes() for d in chain}
+            key = trash.recycle(tasks,chain)
+            w.refresh(True)
+            check("trash excluded", not w.shelf.docs and not w.shelf.search("阅读"))
+            trash.finish(tasks,key,trash.read_batch(tasks,key))
+            w.refresh(True)
+            check("restore bytes", all(p.read_bytes()==b for p,b in before.items()) and len(w.shelf.docs)==2)
+            key = trash.recycle(tasks,[chain[-1]])
+            trash.finish(tasks,key,trash.read_batch(tasks,key),True)
+            w.refresh(True)
+            check("purge latest", not trash.batches(tasks) and list(w.shelf.docs)==[old.record_id])
             w.close()
             app.processEvents()
             check("sample originals",all((root/p.relative_to(SAMPLES)).read_bytes()==p.read_bytes()

@@ -23,7 +23,7 @@ def main():
     args = parser.parse_args()
     app = QApplication(["AI知识库"])
     app.setApplicationName("AI 知识资料库")
-    app.setApplicationVersion("1.6.2")
+    app.setApplicationVersion("1.6.3")
     app.setStyle("Fusion")
     if args.verify:
         from desk.verify import run

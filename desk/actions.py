@@ -125,4 +125,10 @@ def note_menu(w):
         add(projects, ("从专题移除    " if doc.topic_id in ids else "加入    ")+name,
             "folder", lambda key=name: w.project_toggle(key))
     add(menu, "管理标签…", "tag", lambda: manage_tags(w, doc))
+    from desk import trash_ui
+    if not w.demo:
+        menu.addSeparator()
+        for label, callback in trash_ui.entries(w, doc):
+            add(menu, label, "folder", callback)
+        add(menu, "批量删除…", "folder", lambda: trash_ui.batch(w))
     return menu

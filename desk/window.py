@@ -12,7 +12,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QFileDialog, QInputDialo
                                QSplitter, QStackedWidget)
 
 from check_context import Refused, codex_home, regular
-from desk import actions, exports, files11
+from desk import trash_ui, actions, exports, files11
 from desk.editor import Editor, tell
 from desk.home import Home
 from desk.importer import Importer, dropped_file, prompt
@@ -232,7 +232,7 @@ class Window(QMainWindow):
         return self.prefs.get("projects", {})
 
     def navigation(self):
-        state = (self.on_home, self.filters_open, self.folder.currentData(), self.mode, self.project,
+        state = (self.demo, self.on_home, self.filters_open, self.folder.currentData(), self.mode, self.project,
                  self.dark, tuple(self.projects()), frozenset(self.tags),
                  tuple(self.tag_counts.most_common(11)))
         if getattr(self,"nav_state",None) == state:
@@ -271,6 +271,8 @@ class Window(QMainWindow):
                     link("更多标签", "tag", False, self.more_tags)
                 if self.tags:
                     link("清除标签", "left", False, lambda:self.tag(""))
+        if not self.demo:
+            link("回收站", "folder", False, lambda: trash_ui.manage(self))
         header("我的专题")
         for key in self.projects():
             link(key, "folder", self.project==key, lambda x=key: self.filter("",x))
@@ -332,7 +334,7 @@ class Window(QMainWindow):
         self.size_px = max(12,min(24,self.prefs.get("size",16,True)))
         if not demo:
             self.previous = root
-        self.setWindowTitle("知识资料库   ·   "+("示例库" if demo else str(root))+"   |   V1.6.2")
+        self.setWindowTitle("知识资料库   ·   "+("示例库" if demo else str(root))+"   |   V1.6.3")
         self.filters_open = False
         self.nav_state = None
         self.demo_badge.setVisible(demo)
@@ -725,12 +727,14 @@ class Window(QMainWindow):
                    ("清空阅读历史",self.forget)]
         library = [("资料库概览与异常",self.health), ("刷新    F5",self.refresh)]
         if not self.demo:
-            library += [("备份全部 Markdown 到 ZIP",self.backup), None,
+            library += [("回收站…", lambda: trash_ui.manage(self)), None, ("备份全部 Markdown 到 ZIP",self.backup), None,
                         ("完整重建索引", lambda:self.refresh(True))]
             if self.prefs.path:
                 library.append(("关闭并清除此库的索引缓存" if self.shelf.cache_enabled else
                                 "启用本地索引缓存", self.toggle_cache))
         if not self.demo:
+            if not self.on_home and self.matches:
+                library.insert(0, ("批量删除…", lambda: trash_ui.batch(self)))
             actions.append(("Codex 集成",self.integration))
         actions += [("阅读设置",reading), ("资料库管理",library)]
         if self.project:

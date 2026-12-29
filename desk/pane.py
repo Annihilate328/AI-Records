@@ -155,6 +155,8 @@ class Pane(QFrame):
         else:
             entries.append(("导出正文为 Markdown", w.export))
         entries.append(("复制文件相对路径", lambda: w.copy(str(self.doc.path.relative_to(w.shelf.root)))))
+        from desk import trash_ui
+        entries.extend(trash_ui.entries(w, self.doc))
         popup(self.more, entries)
 
     def show_links(self, topic):

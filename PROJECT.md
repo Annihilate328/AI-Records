@@ -4,6 +4,10 @@
 
 **[使用与维护](README.md)** · [桌面使用指南](docs/desktop.md) · [正常归档](docs/example.md) · [长对话缺口示例](docs/partial-example.md)
 
+## V1.6.3 · 本地回收站
+
+删除、恢复和彻底删除只在桌面端手动执行。见 [操作与限制](docs/desktop.md)。
+
 ## V1.6.2 · 从原对话归档
 
 1. 打开目标资料库，按 Ctrl+Shift+P 或在「归档」中选「复制归档提示词」。首次使用按提示确认。保持 AR 打开，可以最小化。

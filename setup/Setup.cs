@@ -7,12 +7,14 @@ using System.Windows.Forms;
 using System.Diagnostics;
 using Microsoft.Win32;
 using System.Collections.Generic;
-[assembly: AssemblyVersion("1.6.2.0")]
+[assembly: AssemblyVersion("1.6.3.0")]
 [assembly: AssemblyProduct("AI Records")]
 [assembly: AssemblyTitle("AI Records · 当前用户安装")]
 class Setup : Form {
     const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\AIRecordsDesktop";
     const string App="AI知识库.exe", Remove="Uninstall.exe";
+    const string PriorApp="3cc257454ec807a6e4cb59f84c41695d6c4296e99071e1f4e1a7da44a51ed9c5";
+    const string PriorRemove="d5b386aca632a3c158b0a891a7b48c5d5cbbfda3367ba0fe08fcd417fedbaf1c";
     const string Old="a74b7d29adcf3009cca2ba9e08be4700c44d8bd1fe952862401f38b2fd13e227";
     static string lab=null;
     static string Home(Environment.SpecialFolder kind) {
@@ -89,9 +91,9 @@ class Setup : Form {
         SafeFolder(dir);
         string exe=Path.Combine(dir,App),un=Path.Combine(dir,Remove);
         Check(Last==null||dir==Last,"请先卸载已有版本，或使用原目录升级。");
-        bool known=File.Exists(exe) && (Hash(exe)==Payload.AppHash||Hash(exe)==Old);
+        bool known=File.Exists(exe) && (Hash(exe)==Payload.AppHash||Hash(exe)==PriorApp||Hash(exe)==Old);
         Check(!File.Exists(exe)||known,"已有程序来源不明或已被修改，请选择其他目录。");
-        Check(!File.Exists(un)||Hash(un)==Payload.UnHash,"发现其他卸载程序，请选择其他目录。");
+        Check(!File.Exists(un)||Hash(un)==Payload.UnHash||(known&&Hash(un)==PriorRemove),"发现其他卸载程序，请选择其他目录。");
         Check(!Directory.Exists(dir)||known||Last==dir||Directory.GetFileSystemEntries(dir).Length==0,"请为程序选择空文件夹，勿安装到资料库中。");
         Directory.CreateDirectory(dir);
         var backups=new Dictionary<string,string>();
@@ -118,7 +120,7 @@ class Setup : Form {
             if(lab!=null)File.WriteAllText(Path.Combine(lab,"install.txt"),dir);
             else using(var key=Registry.CurrentUser.CreateSubKey(Key)) {
                 key.SetValue("DisplayName","AI Records");
-                key.SetValue("DisplayVersion","1.6.2");
+                key.SetValue("DisplayVersion","1.6.3");
                 key.SetValue("DisplayIcon",exe);
                 key.SetValue("InstallLocation",dir);
                 key.SetValue("UninstallString","\""+un+"\"");
@@ -149,7 +151,7 @@ class Setup : Form {
         MaximizeBox=false;FormBorderStyle=FormBorderStyle.FixedDialog;
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         var color=Color.FromArgb(171,23,79);
-        Add(new Label(),"AI Records    /    1.6.2",30,28,530,44).Font=new Font(Font.FontFamily,19,FontStyle.Bold);
+        Add(new Label(),"AI Records    /    1.6.3",30,28,530,44).Font=new Font(Font.FontFamily,19,FontStyle.Bold);
         Add(new Label(),"安装到当前 Windows 账户。首次打开时再选择资料库。",32,85,553,30);
         Add(new Label(),"程序位置",32,134,250,25).ForeColor=color;
         string path=Last??Standard;
@@ -211,9 +213,12 @@ class Setup : Form {
                     }
                 }
                 Directory.CreateDirectory(Standard);
-                var fixture=Path.Combine(Environment.CurrentDirectory,"previous-161.exe");
-                var previous=File.Exists(fixture)&&Hash(fixture)==Old;
-                if(previous)File.Copy(fixture,Path.Combine(Standard,App));
+                var fixture=Path.Combine(Environment.CurrentDirectory,"previous-162.exe");
+                var previous=File.Exists(fixture)&&Hash(fixture)==PriorApp;
+                if(previous) {
+                    File.Copy(fixture,Path.Combine(Standard,App));
+                    File.Copy(Path.Combine(Environment.CurrentDirectory,"previous-remove.exe"),Path.Combine(Standard,Remove));
+                }
                 else {
                     File.WriteAllText(Path.Combine(Standard,App),"unrelated");
                     bool refused=false;
@@ -236,7 +241,7 @@ class Setup : Form {
                 }
                 Uninstall(Standard);
                 Check(!File.Exists(Link(false))&&!File.Exists(Path.Combine(Standard,App))&&File.ReadAllText(note)=="sample","uninstall");
-                File.WriteAllText(Path.Combine(lab,"PASSED"),(previous?"upgrade 1.6.1":"conflict protection, fresh install")+", repair, verify, uninstall, preserve");
+                File.WriteAllText(Path.Combine(lab,"PASSED"),(previous?"upgrade 1.6.2":"conflict protection, fresh install")+", repair, verify, uninstall, preserve");
             } else if(args.Length==0)Application.Run(new Setup());
             else return 2;
 #endif
