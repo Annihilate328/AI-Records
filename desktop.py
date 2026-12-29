@@ -23,7 +23,7 @@ def main():
     args = parser.parse_args()
     app = QApplication(["AI知识库"])
     app.setApplicationName("AI 知识资料库")
-    app.setApplicationVersion("1.6.1")
+    app.setApplicationVersion("1.6.2")
     app.setStyle("Fusion")
     if args.verify:
         from desk.verify import run
@@ -42,7 +42,20 @@ def main():
             prefs = Preferences()
             tell(None,"临时会话","无法访问本机设置。收藏、专题与阅读设置仅在本次会话生效。")
         fallback = DEFAULT if Path(DEFAULT.anchor).is_dir() else Path.home()/"AI Records"
-        root = args.root or Path(prefs.get("root",str(fallback),True))
+        previous=prefs.get("root","",True)
+        if args.root or previous:
+            root=args.root or Path(previous)
+        elif prefs.path and prefs.db.execute("SELECT 1 FROM settings LIMIT 1").fetchone() and fallback.is_dir():
+            root=fallback
+        else:
+            from desk.welcome import Welcome
+            dialog=Welcome()
+            if not dialog.exec():
+                return 0
+            args.demo=dialog.demo
+            root=SAMPLES if dialog.demo else dialog.root
+            if not args.demo:
+                prefs.set("root",str(root),True)
     while True:
         try:
             window = Window(root,prefs,args.demo,startup=True)

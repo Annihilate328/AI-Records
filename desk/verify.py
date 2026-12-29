@@ -47,6 +47,16 @@ def run(app, output):
         with tempfile.TemporaryDirectory(prefix="ai-desk-") as temp:
             root = Path(temp)/"notes"
             shutil.copytree(SAMPLES,root)
+            from desk.welcome import Welcome
+            from desk.integration import resources
+            check("integration payload",len(list(resources()))>=16)
+            wizard=Welcome(Path("C:/Documents/AI Records"))
+            wizard.setAttribute(Qt.WA_DontShowOnScreen)
+            wizard.show()
+            grab(wizard,"setup")
+            wizard.path.setText(str(Path(temp)/"新建资料库"))
+            wizard.start.click()
+            check("create library",wizard.root.is_dir())
             w = Window(SAMPLES,Preferences(),True)
             w.setAttribute(Qt.WA_DontShowOnScreen)
             w.resize(1360,860)
@@ -152,6 +162,50 @@ def run(app, output):
             check("AR file packet",transfer.resolve(ref,request,temp)[1]==draft16)
             check("AR one-shot off by default", w.receiver.key is None)
             check("AR prompt",request in transfer.instruction(prompt(),request))
+            recv=w.receiver
+            w.load(wizard.root,startup=True)
+            class TestClipboard:
+                def __init__(self):
+                    self.dataChanged=self
+                def connect(self,fn):
+                    self.listener=fn
+                def disconnect(self,fn):
+                    self.listener=None
+                def setText(self,msg):
+                    self.msg=msg
+                def text(self):
+                    return self.msg
+            from desk import receiver
+            class LocalApp:
+                cb=TestClipboard()
+                clipboard=staticmethod(lambda: LocalApp.cb)
+                activeModalWidget=staticmethod(lambda: None)
+            old_app, old_tray,old_copy=receiver.QApplication,receiver.QSystemTrayIcon,w.copy
+            try:
+                receiver.QApplication=LocalApp
+                receiver.QSystemTrayIcon=type("NoTray",(),{"isSystemTrayAvailable":staticmethod(lambda:False)})
+                w.copy=LocalApp.cb.setText
+                w.prefs.set("ar_explained",True)
+                recv.arm()
+                check("fresh prompt",recv.key in LocalApp.cb.msg and recv.banner.isVisible())
+                msg=packet.replace(request,recv.key)
+                LocalApp.cb.setText(msg.replace(transfer.END,""))
+                recv.read()
+                check("reject partial",recv.key and not w.shelf.docs)
+                LocalApp.cb.setText(msg)
+                recv.read()
+                check("real receiver import",not recv.key and len(w.shelf.docs)==1)
+                w.show_home()
+                recv.view.click()
+                check("receipt returns to record",not w.on_home and w.pane.doc is not None)
+                recv.arm()
+                LocalApp.cb.setText(packet.replace(request,recv.key))
+                recv.read()
+                check("real receiver duplicate",len(w.shelf.docs)==1 and not recv.key)
+            finally:
+                recv.stop()
+                receiver.QApplication,receiver.QSystemTrayIcon,w.copy=old_app,old_tray,old_copy
+            w.load(Path(temp)/"我的资料库",startup=True)
             check("bundled prompt","format: ai-record/v1" in prompt())
             dialog = Importer(w)
             dialog.setAttribute(Qt.WA_DontShowOnScreen)
@@ -177,8 +231,11 @@ def run(app, output):
             check("duplicate",len(again.copies)==1 and again.confirm.text()=="打开已有记录")
             again.raw.setPlainText(sample.replace("20 分钟","22 分钟"))
             again.render()
-            check("explicit parent",again.relation.count()==2 and again.relation.currentIndex()==0)
-            again.relation.setCurrentIndex(1)
+            check("explicit parent",again.relation.count()==2 and again.relation.currentIndex()==-1 and not again.confirm.isEnabled())
+            again.setAttribute(Qt.WA_DontShowOnScreen)
+            again.show()
+            check("simple preview",again.raw_frame.isHidden() and again.decision.isVisible())
+            again.continue_button.click()
             again.raw.appendPlainText("复核阅读时长。")
             again.render()
             check("keep revision after edits",again.relation.currentData().record_id==doc.record_id)

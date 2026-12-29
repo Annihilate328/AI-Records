@@ -103,6 +103,8 @@ class ImportTests(unittest.TestCase):
         other.populate(SAMPLE.replace("20 分钟","18 分钟"))
         self.assertEqual(other.relation.count(),2)
         self.assertIsNone(other.relation.currentData())
+        self.assertFalse(other.confirm.isEnabled())
+        other.independent.click()
         other.save()
         self.assertNotEqual(other.saved.topic_id,d.topic_id)
         self.s.refresh()

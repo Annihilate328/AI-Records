@@ -1,4 +1,4 @@
-"""Build V1.6.1 from a separate Windows virtual environment."""
+"""Build V1.6.2 from a separate Windows virtual environment."""
 from pathlib import Path
 import os
 import subprocess
@@ -11,7 +11,7 @@ from PySide6.QtSvg import QSvgRenderer
 
 ROOT = Path(__file__).resolve().parent
 WORK = ROOT/"build"/"desktop"
-OUT = ROOT/"release"/"v161"
+OUT = ROOT/"release"/"v162"
 
 
 def render_logo():
@@ -49,13 +49,13 @@ def build():
     icon = render_logo()
     version = WORK/"version.txt"
     version.write_text("""VSVersionInfo(
-      ffi=FixedFileInfo(filevers=(1,6,1,0), prodvers=(1,6,1,0), mask=0x3f, flags=0x0,
+      ffi=FixedFileInfo(filevers=(1,6,2,0), prodvers=(1,6,2,0), mask=0x3f, flags=0x0,
                         OS=0x40004, fileType=0x1, subtype=0x0, date=(0,0)),
       kids=[StringFileInfo([StringTable('080404B0', [
         StringStruct('FileDescription', 'AI 知识资料库 · 本机 Markdown 阅读与整理'),
         StringStruct('ProductName', 'AI 知识资料库'),
-        StringStruct('ProductVersion', '1.6.1'),
-        StringStruct('FileVersion', '1.6.1.0'),
+        StringStruct('ProductVersion', '1.6.2'),
+        StringStruct('FileVersion', '1.6.2.0'),
         StringStruct('OriginalFilename', 'AI知识库.exe')])]),
         VarFileInfo([VarStruct('Translation', [2052,1200])])])""",encoding="utf-8")
     cmd = [sys.executable, "-I", "-B", "-X", "utf8", "-m", "PyInstaller",
@@ -67,6 +67,11 @@ def build():
            "--exclude-module","tkinter","--exclude-module","PySide6.QtNetwork",
            "--exclude-module","PySide6.QtQml","--exclude-module","PySide6.QtQuick",
            "--log-level","WARN"]
+    for file in [ROOT/"manage.py",ROOT/"skill_status.py",ROOT/"requirements.txt",
+                 *sorted((ROOT/"skills").rglob("*"))]:
+        if file.is_file() and file.suffix in (".md",".yaml",".py",".txt"):
+            dest=(Path("integration")/file.relative_to(ROOT).parent).as_posix()
+            cmd.extend(["--add-data",str(file)+";"+dest])
     for svg in ("icon","down","check"):
         cmd.extend(["--add-data",str(ROOT/f"desk/assets/{svg}.svg")+";desk/assets"])
     cmd.extend(["--add-data",str(ROOT/"desk/assets/record-prompt.txt")+";desk/assets"])

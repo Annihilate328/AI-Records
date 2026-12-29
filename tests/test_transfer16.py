@@ -139,7 +139,7 @@ class Desktop(unittest.TestCase):
             self.w.archive_commands()
         menu = dict(i for i in popup.call_args.args[1] if i)
         commands = dict(menu["Codex 手动技能"])
-        self.assertEqual(len(commands), 3)
+        self.assertEqual(len(commands), 4)
         commands["复制查找历史指令"]()
         self.cb.setText.assert_called_with("$find-discussion ")
 

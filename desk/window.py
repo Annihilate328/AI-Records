@@ -98,6 +98,7 @@ class Window(QMainWindow):
         self.settings.setAccessibleName("更多设置")
         row.addWidget(self.settings)
         main.addWidget(bar)
+        main.addWidget(self.receiver.banner)
         self.split = QSplitter(Qt.Horizontal)
         self.split.setHandleWidth(1)
         self.split.setChildrenCollapsible(False)
@@ -331,7 +332,7 @@ class Window(QMainWindow):
         self.size_px = max(12,min(24,self.prefs.get("size",16,True)))
         if not demo:
             self.previous = root
-        self.setWindowTitle("知识资料库   ·   "+("示例库" if demo else str(root))+"   |   V1.6.1")
+        self.setWindowTitle("知识资料库   ·   "+("示例库" if demo else str(root))+"   |   V1.6.2")
         self.filters_open = False
         self.nav_state = None
         self.demo_badge.setVisible(demo)
@@ -606,6 +607,10 @@ class Window(QMainWindow):
         QApplication.clipboard().setText(text)
         self.notice(f"已复制 {len(text)} 个字符")
 
+    def integration(self):
+        from desk.integration import Integration
+        Integration(self).exec()
+
     def archive_commands(self):
         first = [("停止接收",self.receiver.cancel),None] if self.receiver.key else []
         popup(self.commands, first + [
@@ -615,7 +620,8 @@ class Window(QMainWindow):
             None, ("Codex 手动技能", [
                 ("复制指定 ChatGPT 对话归档指令", self.copy_chatgpt),
                 ("复制保存当前讨论指令", self.copy_save_command),
-                ("复制查找历史指令", lambda: self.copy("$find-discussion "))]),
+                ("复制查找历史指令", lambda: self.copy("$find-discussion ")),
+                ("安装与检测…",self.integration)]),
             None, ("复制当前资料库路径", lambda: self.copy(str(self.shelf.root))),
             ("查看调用条件与保存位置", self.archive_status)])
 
@@ -724,6 +730,8 @@ class Window(QMainWindow):
             if self.prefs.path:
                 library.append(("关闭并清除此库的索引缓存" if self.shelf.cache_enabled else
                                 "启用本地索引缓存", self.toggle_cache))
+        if not self.demo:
+            actions.append(("Codex 集成",self.integration))
         actions += [("阅读设置",reading), ("资料库管理",library)]
         if self.project:
             actions.append(("移除当前专题",self.remove_project))
@@ -857,6 +865,7 @@ class Window(QMainWindow):
                 self.shelf.refresh()
                 self.update_folders()
                 self.locate(self.shelf.docs[dialog.saved.record_id])
+                self.receiver.saved(dialog.saved,"已打开" if dialog.copies else "已归档")
                 self.notice(("已打开   " if dialog.copies else "已保存   ")+str(dialog.saved.path))
             except (*FAILURES, KeyError):
                 tell(self,"请核对资料库","未能刷新索引，请核对文件。\n"+str(dialog.saved.path))
