@@ -6,6 +6,7 @@ from contextlib import contextmanager
 import difflib
 from hashlib import sha256
 import hmac
+import json
 import os
 from pathlib import Path
 import re
@@ -15,7 +16,7 @@ from pydantic import Field
 from archive import Note, Strict, coverage, plain, render, store
 from check_context import Evidence, RECEIPT, Refused, _sign, regular, verify
 from library import (Activation, Document, MAX_BYTES, VERSION_FILE, candidates, load,
-                     title_only)
+                     is_chatgpt_source, title_only)
 
 ID = r"[a-fA-F0-9]{8,32}"
 PAGE = 8000
@@ -58,7 +59,7 @@ def checked(key, path) -> Document:
         raise Refused("版本文件无法核实，请检查格式、编号及是否为普通文件。") from None
 
 
-def history(root: Path, prefix: str, second: str | None = None):
+def history(root: Path, prefix: str, second: str | None = None, *, verify_record=None):
     """Read only the chosen family. File names locate it, headers and parent digests verify it."""
     paths, skipped = candidates(root)
     if skipped:
@@ -77,6 +78,8 @@ def history(root: Path, prefix: str, second: str | None = None):
             doc = checked(ident, file)
             if doc.topic_id != topic:
                 raise Refused("版本主题与原件不一致。")
+            if verify_record is not None:
+                verify_record(doc)
             # Keep metadata for validation, not a full copy of every growing snapshot.
             if ident != key and ident != other:
                 doc.body = doc.markdown = ""
@@ -92,8 +95,58 @@ def history(root: Path, prefix: str, second: str | None = None):
     return chain, indexed[key], indexed.get(other)
 
 
+def require_independent(root, topic):
+    """Guard physical-only writers without importing Qt or scanning unrelated bodies.
+
+    The desktop owns the merge manifest. Even expired anchors must reserve both
+    topic IDs until the user resolves the relationship in the desktop app.
+    """
+    folder = root / ".ar-merges"
+    path = folder / "relations.json"
+    limit = 4 * 1024 * 1024
+    try:
+        try:
+            owner = regular(folder, True)
+            before = regular(path)
+        except FileNotFoundError:
+            return
+        if before.st_size > limit:
+            raise ValueError
+        with path.open("rb") as stream:
+            if not os.path.samestat(before, os.fstat(stream.fileno())):
+                raise ValueError
+            data = stream.read(limit + 1)
+        after = regular(path)
+        if (not os.path.samestat(owner, regular(folder, True)) or not os.path.samestat(before, after)
+                or before.st_size != len(data) or before.st_mtime_ns != after.st_mtime_ns):
+            raise ValueError
+        payload = json.loads(data.decode("ascii"))
+        if (not isinstance(payload, list) or len(payload) != 2 or payload[0] != "ai-record/merges-v1"
+                or not isinstance(payload[1], list)):
+            raise ValueError
+        mains, children = set(), set()
+        for row in payload[1]:
+            if (not isinstance(row, list) or len(row) != 7 or not all(isinstance(x, str) for x in row)
+                    or not all(re.fullmatch("[0-9a-f]{32}", row[i]) for i in (0, 1, 3, 4))
+                    or not all(re.fullmatch("[0-9a-f]{64}", row[i]) for i in (2, 5))
+                    or row[6] not in ("version", "stage", "related")
+                    or row[0] == row[3] or row[0] in children or row[3] in children or row[3] in mains):
+                raise ValueError
+            mains.add(row[0])
+            children.add(row[3])
+    except (OSError, ValueError, RecursionError, Refused):
+        raise Refused("合并清单损坏或无法核对，请在桌面资料库概览中检查。未写入新版。") from None
+    if topic in mains or topic in children:
+        raise Refused("此主题已合并或关联。请在桌面使用「继续归档」，或在「管理合并」撤销关联后重试。")
+
+
 def parent(home, session, root, prefix):
     chain, base, _ = history(root, prefix)
+    require_independent(root, base.topic_id)
+    # All local full, append and section updates pass through this check, both
+    # before exposing the base and during publication. Reading remains allowed.
+    if any(is_chatgpt_source(doc.source) for doc in chain):
+        raise Refused("原 ChatGPT 链接保留独立历史。请用原链接更新，或用 $save-discussion 新建 保存本机讨论。")
     existing = next((d for d in chain if d.record_id == session.request), None)
     if existing:
         if existing.parent_id != base.record_id:
@@ -163,7 +216,7 @@ def save_revision(note, session: Evidence, selected, *, root: Path, home: Path, 
     ident, path = resolve(paths, prefix)
     link = VERSION_FILE.search(path.name)
     topic = link[1] if link else ident
-    with exclusive(root, topic):
+    with exclusive(root, "ar-merges"), exclusive(root, topic):
         session = verify(home, note.activation)
         if route(session, root, home=home, continuation=continuation) != selected:
             raise Refused("关联或目标已变化，未写入。")

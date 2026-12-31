@@ -1,4 +1,5 @@
 """Portable AI Record v1. Never infer conversation verification or ancestry from a download."""
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import date, datetime
 from hashlib import sha256
@@ -27,6 +28,7 @@ class Draft:
     date: str = ""
     notice: str = ""
     digest: str = ""
+    thread_hint: str = ""
 
     @property
     def structured(self):
@@ -119,6 +121,12 @@ def parse(raw, fallback="导入的笔记"):
     if len(tags) > 12:
         raise ValueError("标准记录最多 12 个标签。")
     source = _label(fields["source"], 100) if fields.get("source") else ""
+    hint = fields.get("thread_hint", "")
+    if "thread_hint" in fields:
+        if not isinstance(hint,str) or not re.fullmatch("[a-f0-9]{24}",hint):
+            raise ValueError("thread_hint 应为双引号内的 24 位小写十六进制标记，可移除此项后重试。")
+        header, sep, rest = text.partition("\n---")
+        stamp = fingerprint(re.sub(r"\nthread_hint:[^\n]*", "", header)+sep+rest)
     skipped = RESERVED.intersection(fields)
     hints = []
     if text != original:
@@ -126,7 +134,7 @@ def parse(raw, fallback="导入的笔记"):
     if skipped:
         hints.append("忽略原文件中的编号、路径、版本或核验声明。")
     return Draft(title, fields["kind"], tags, content, stamp, source, source_date(fields.get("date")),
-                 " ".join(hints), digest)
+                 " ".join(hints), digest, hint)
 
 
 def from_file(path: Path):
@@ -155,32 +163,88 @@ def export_record(doc):
     return data
 
 
-def duplicates(shelf, draft):
+def eligible(shelf, doc, view):
+    """A writable parent is a current, healthy, unprotected physical root's tip."""
+    from desk import merging
+    chain = shelf.groups.get(doc.topic_id)
+    return bool(not view.issues and chain and chain[-1].record_id == doc.record_id and chain[-1].digest == doc.digest
+                and chain[-1].path == doc.path
+                and view.owner(doc.topic_id) == doc.topic_id
+                and merging.eligible(shelf,doc.topic_id))
+
+
+def target_stamp(shelf,target,view=None):
+    """A merge can change the latest logical revision without changing the primary ID."""
+    view = view or shelf.view
+    if not eligible(shelf,target,view):
+        raise ValueError("所选版本已变化或不支持继续归档，请刷新并选择可用的最新主记录。")
+    return tuple((d.record_id,d.digest,view.mode(d.topic_id)) for d in view.chain(target.topic_id))
+
+
+def check_target(shelf, target, expected=None):
+    stamp = target_stamp(shelf,target)
+    if expected is not None and stamp!=expected:
+        raise ValueError("所选主题的版本或合并关系已变化，请重新选择。")
+    return shelf.current(target)
+
+
+def hint_matches(shelf, draft):
+    if not draft.thread_hint:
+        return set()
+    return {shelf.view.owner(doc.topic_id) for doc in shelf.docs.values() if doc.thread_hint == draft.thread_hint}
+
+
+def duplicates(shelf, draft, *, target=None):
     copies = []
     parents = []
+    hints = hint_matches(shelf, draft)
+    view = shelf.view
     for doc in shelf.docs.values():
         if draft.fingerprint in (doc.fingerprint, doc.digest) or draft.digest == doc.digest:
             copies.append(doc)
-        elif (draft.structured and doc.scope == "外部导入" and doc.title == draft.title
-              and doc.topic_id not in shelf.broken
-              and doc.record_id == shelf.groups[doc.topic_id][-1].record_id):
+        elif (draft.structured and (doc.title == draft.title or doc.topic_id in hints)
+              and eligible(shelf,doc,view)):
             parents.append(doc)
+    # An AI can rephrase a title on a retry. Only compare content within the
+    # explicitly selected family, never use similarity to infer a destination.
+    if not copies and target and draft.structured and eligible(shelf,target,view):
+        latest = view.latest(target.topic_id)
+        if (latest.kind==draft.kind and latest.source==draft.source and latest.source_date==draft.date
+                and sorted(latest.tags)==sorted(draft.tags)
+                and shelf.current(latest).body.rstrip()==draft.body.rstrip()):
+            copies.append(latest)
     return copies, parents
 
 
-def save(shelf, draft, parent=None):
-    from desk import files11
+def save(shelf, draft, parent=None, *, expected=None):
+    from revisions import exclusive
+    with exclusive(shelf.root, "ar-merges") if parent else nullcontext():
+        return _publish(shelf,draft,parent,expected)
+
+
+def _publish(shelf,draft,parent,expected):
+    from desk import files11, merging
     from library import import_record
     shelf.refresh()
-    copies, parents = duplicates(shelf, draft)
+    copies, _ = duplicates(shelf, draft,target=parent)
     if copies:
         raise ValueError("该文件已经在资料库中，请打开已有记录。")
-    if parent and not any((d.record_id, d.digest) == (parent.record_id, parent.digest) for d in parents):
-        raise ValueError("所选版本已变化，请重新选择。")
+    if parent:
+        if not draft.structured:
+            raise ValueError("请使用标准记录继续归档。")
+        parent = check_target(shelf,parent,expected)
     root = shelf.root
     if draft.structured:
         files11._folder(root, root, create=True)
-        return import_record(root, title=draft.title, kind=draft.kind, tags=draft.tags,
+        if merging.PROTECTED.match(draft.source.strip()):
+            raise ValueError("副本含原 ChatGPT 链接。请改填平台名称以保留原链接的更新能力。")
+        # Never adopt a marker already used by another topic, or replace a bound one.
+        hints = hint_matches(shelf,draft)
+        hint = draft.thread_hint if not hints or (parent and hints == {parent.topic_id}) else ""
+        return import_record(root, title=parent.title if parent else draft.title,
+                             revision_title=draft.title if parent and parent.title != draft.title else "",
+                             thread_hint=(parent.thread_hint if parent else "") or hint,
+                             kind=draft.kind, tags=draft.tags,
                              body=draft.body, source=draft.source, date=draft.date,
                              fingerprint=draft.fingerprint, parent=parent)
     return files11.new(root, root, draft.title, draft.body, draft.tags, fingerprint=draft.fingerprint)

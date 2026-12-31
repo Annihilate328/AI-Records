@@ -49,6 +49,9 @@ def backup(shelf, path):
                     if sha256(data).hexdigest() != d.digest:
                         raise Refused("源文件已变化。")
                     z.writestr(d.path.relative_to(shelf.root).as_posix(), data)
+                from desk import merging
+                for name, data in merging.export(shelf):
+                    z.writestr(name, data)
                 for name, data in export_unlinks(shelf.root, (d.record_id for d in shelf.docs.values())):
                     z.writestr(name, data)
         except Exception:

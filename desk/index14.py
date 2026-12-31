@@ -18,7 +18,7 @@ from library import Document
 from desk import files11
 
 # Bump when the parser or searchable projection changes.
-SCHEMA = 1
+SCHEMA = 2
 APP_ID = 0x41495234
 META = tuple(f.name for f in fields(Document) if f.name not in {"body", "markdown", "path", "date"})
 ERRORS = (OSError, sqlite3.Error, ValueError, TypeError, KeyError, OverflowError, Refused, RecursionError)

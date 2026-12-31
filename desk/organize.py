@@ -28,6 +28,16 @@ def membership(existing, keys, include):
     return [key for key in existing if key not in removing]
 
 
+def grouped_membership(view, existing, keys, include):
+    # Reading through an alias must not migrate preferences on merge or undo.
+    # Only an explicit change writes a new membership on the primary.
+    if include:
+        ids = [view.owner(k) for k in keys if not view.contains(existing,k)]
+    else:
+        ids = [m for k in keys for m in view.members(k)]
+    return membership(existing, ids, include)
+
+
 def choice(parent, text, key, checked=False, tip=""):
     item = QListWidgetItem(text, parent)
     item.setData(Qt.UserRole, key)
@@ -51,6 +61,7 @@ class Form(QDialog):
     def __init__(self, w, title):
         super().__init__(w)
         self.win, self.shelf = w, w.shelf
+        self.view = w.shelf.view
         self.original = {k:w.prefs.get(k,v) for k,v in
                          [("projects",{}), ("starred",[]), ("extra_tags",{})]}
         self.setWindowTitle(title)
@@ -89,6 +100,8 @@ class Form(QDialog):
             if w.shelf is not self.shelf:
                 self.reject()
                 return
+            if self.view._snapshot != self.shelf.view._snapshot:
+                raise Stale
             changes, docs, notice = self.plan()
             for name in changes:
                 old = self.original[name]
@@ -147,15 +160,15 @@ class Organizer(Form):
         self.empty = label("", "meta")
         self.col.addWidget(self.empty)
         self.footer()
-        members = set(projects.get(project,[]))
+        members = self.view.owners(projects.get(project,[]))
         self.docs = {}
         source = w.matches if action=="batch" else w.shelf.search()
         for doc in source:
-            key = doc.topic_id
+            key = self.view.owner(doc.topic_id)
             if action!="batch" and (key in members) != (action=="remove"):
                 continue
             self.docs[key] = doc
-            detail = f"{doc.title}    ·    {doc.date:%Y-%m-%d}    ·    {len(w.shelf.groups[key])} 版"
+            detail = f"{self.view.title(doc)}    ·    {doc.date:%Y-%m-%d}    ·    {self.view.number(self.view.latest(key))} 版"
             folder = doc.path.parent.relative_to(w.shelf.root)
             if folder.parts:
                 detail += f"    ·    {folder}"
@@ -215,7 +228,7 @@ class Organizer(Form):
     def search(self):
         q = self.query.text().strip()
         try:
-            keys = {d.topic_id for d in self.shelf.search(q,extra_tags=self.win.extra_tags)} if q else self.docs
+            keys = {self.view.owner(d.topic_id) for d in self.shelf.search(q,extra_tags=self.win.extra_tags)} if q else self.docs
             msg = ("没有匹配的资料，请换个关键词。" if q else
                    "所有资料都已加入此专题。" if self.action=="add" and self.shelf.groups else
                    "暂无可选资料。")
@@ -258,16 +271,16 @@ class Organizer(Form):
             target = self.target.currentData() if self.action=="batch" else self.project
             if target is None:
                 target = valid_name(self.value.text(),projects)
-            projects[target] = membership(projects.get(target,[]),keys,op=="add")
+            projects[target] = grouped_membership(self.view,projects.get(target,[]),keys,op=="add")
             changes = {"projects":projects}
         elif op in ("star","unstar"):
-            changes = {"starred":membership(self.original["starred"],keys,op=="star")}
+            changes = {"starred":grouped_membership(self.view,self.original["starred"],keys,op=="star")}
         else:
             tags = files11._tags(self.value.text())
             if not tags:
                 raise ValueError("请填写本机标签。")
             extra = dict(self.original["extra_tags"])
-            for k in keys:
+            for k in (keys if op=="tag" else [m for key in keys for m in self.view.members(key)]):
                 labels = files11._tags(membership(extra.get(k,[]),tags,op=="tag"))
                 if labels:
                     extra[k] = labels
@@ -284,19 +297,19 @@ class RecordForm(Form):
         super().__init__(w,"整理资料")
         self.doc = doc
         self.resize(520,470)
-        title = label(doc.title,"subhead")
+        title = label(self.view.title(doc),"subhead")
         title.setWordWrap(True)
         title.setMaximumHeight(66)
         title.setToolTip(escape(doc.title))
         self.col.addWidget(title)
         self.col.addWidget(label("按主题整理全部版本，只更新本机设置。","meta"))
         self.favorite = QCheckBox("收藏这条资料")
-        self.favorite.setChecked(doc.topic_id in self.original["starred"])
+        self.favorite.setChecked(self.view.contains(self.original["starred"],doc.topic_id))
         self.col.addWidget(self.favorite)
         self.col.addWidget(label("所属专题 · 可多选"))
         self.items.setAccessibleName("所属专题")
         for name,ids in self.original["projects"].items():
-            choice(self.items,name,name,doc.topic_id in ids)
+            choice(self.items,name,name,self.view.contains(ids,doc.topic_id))
         self.col.addWidget(self.items,1)
         self.items.setVisible(bool(self.items.count()))
         self.new_name = QLineEdit()
@@ -304,7 +317,7 @@ class RecordForm(Form):
         self.new_name.setAccessibleName("新专题名称")
         self.col.addWidget(self.new_name)
         self.tags = QLineEdit()
-        self.before = "，".join(self.original["extra_tags"].get(doc.topic_id,[]))
+        self.before = "，".join(self.view.labels(self.original["extra_tags"],doc.topic_id))
         self.tags.setText(self.before)
         self.tags.setPlaceholderText("多个标签用逗号分隔")
         self.tags.setAccessibleName("本机标签")
@@ -314,21 +327,23 @@ class RecordForm(Form):
         self.summary.setText("勾选加入，取消勾选移出" if self.items.count() else "可在上方创建首个专题")
 
     def plan(self):
-        key = self.doc.topic_id
+        key = self.view.owner(self.doc.topic_id)
         projects = dict(self.original["projects"])
         for item in rows(self.items):
             name = item.data(Qt.UserRole)
             selected = item.checkState()==Qt.Checked
-            if selected != (key in projects[name]):
-                projects[name] = membership(projects[name],[key],selected)
+            if selected != self.view.contains(projects[name],key):
+                projects[name] = grouped_membership(self.view,projects[name],[key],selected)
         if self.new_name.text().strip():
             projects[valid_name(self.new_name.text(),projects)] = [key]
         extra = dict(self.original["extra_tags"])
         if self.tags.text()!=self.before:
             tags = files11._tags(self.tags.text())
+            for member in self.view.members(key):
+                extra.pop(member,None)
             if tags:
                 extra[key] = tags
             else:
                 extra.pop(key,None)
-        stars = membership(self.original["starred"],[key],self.favorite.isChecked())
+        stars = grouped_membership(self.view,self.original["starred"],[key],self.favorite.isChecked())
         return {"projects":projects,"extra_tags":extra,"starred":stars},[self.doc],"资料整理已保存"

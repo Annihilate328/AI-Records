@@ -1,5 +1,6 @@
 """Exercise the installed binary using only bundled examples and disposable notes."""
 import json
+import os
 import shutil
 import sys
 import tempfile
@@ -251,6 +252,61 @@ def run(app, output):
                 LocalApp.cb.setText(packet.replace(request,recv.key))
                 recv.read()
                 check("real receiver duplicate",len(w.shelf.docs)==1 and not recv.key)
+                from desk import conversation, merging, portable
+                seed = p.doc
+                original = seed.path.read_bytes()
+                p.archive_more.click()
+                check("one-shot target",recv.target.record_id==seed.record_id
+                      and recv.key in LocalApp.cb.msg and seed.record_id not in LocalApp.cb.msg)
+                changed = packet.replace(request,recv.key).replace("通勤阅读计划","第二周 · 调整节奏").replace("20 分钟","25 分钟")
+                LocalApp.cb.setText(changed)
+                recv.read()
+                check("renamed revision",p.doc.version==2 and p.doc.title==seed.title
+                      and p.doc.change=="第二周 · 调整节奏" and seed.path.read_bytes()==original)
+                conversation.copy_ai(w,p.doc)
+                check("continue with actual content","25 分钟" in LocalApp.cb.msg and seed.record_id not in LocalApp.cb.msg
+                      and "$find-discussion" not in LocalApp.cb.msg)
+                grab(w,"continue")
+                p.archive_more.click()
+                LocalApp.cb.setText(changed.replace(changed.split('request="')[1][:24],recv.key))
+                recv.read()
+                check("repeat renamed",len(w.shelf.docs)==2 and not recv.key)
+                recv.dismiss()
+                other=portable.save(w.shelf,portable.parse(sample16.replace("通勤阅读计划","周三阅读补充").replace("20 分钟","12 分钟")))
+                w.refresh()
+                w.locate(w.shelf.groups[seed.topic_id][-1])
+                join = conversation.JoinDialog(w,p.doc)
+                join.setAttribute(Qt.WA_DontShowOnScreen)
+                join.mode.setCurrentIndex(join.mode.findData("stage"))
+                join.items.item(0).setCheckState(Qt.Checked)
+                join.show()
+                grab(join,"merge")
+                join.apply.click()
+                w.refresh()
+                check("stage without replacing conclusion",len(w.matches)==1 and p.versions.count()==3
+                      and p.doc.version==2 and p.doc.topic_id==seed.topic_id)
+                p.version(2)
+                check("stage visible","周三阅读补充" in p.warning.text() and p.title.text()==seed.title)
+                p.tabs.setCurrentIndex(2)
+                check("stage comparison","12 分钟" in p.view.toPlainText() and not p.restore_button.isVisible())
+                grab(w,"stage")
+                zipfile=Path(temp)/"relations.zip"
+                exports.backup(w.shelf,zipfile)
+                with ZipFile(zipfile) as saved:
+                    check("relationship backup",".ar-merges/relations.json" in saved.namelist())
+                undo=conversation.JoinDialog(w,p.doc,True)
+                undo.items.item(0).setCheckState(Qt.Checked)
+                undo.apply.click()
+                w.refresh()
+                check("separate again",len(w.matches)==2 and seed.path.read_bytes()==original)
+                merging.merge(w.shelf,w.shelf.groups[seed.topic_id][-1],other)
+                w.refresh()
+                w.locate(other)
+                check("one group and correct V3",p.versions.currentText().startswith("V3")
+                      and len(w.shelf.search(filters={"多版本"}))==1)
+                grab(w,"version-group")
+                check("quoted search",not w.shelf.search('“3 分钟”') and w.shelf.search('"25 分钟"'))
+                check("unknown external",len(w.shelf.search(mode="未核对"))==1 and not w.shelf.search(mode="部分可核对"))
             finally:
                 recv.stop()
                 receiver.QApplication,receiver.QSystemTrayIcon,w.copy=old_app,old_tray,old_copy
@@ -454,6 +510,21 @@ def run(app, output):
             check("purge latest", not trash.batches(tasks) and list(w.shelf.docs)==[old.record_id])
             w.close()
             app.processEvents()
+            from desktop import practice_window
+            old_home = os.environ.get("CODEX_HOME")
+            practice = practice_window(Path(temp)/"preview")
+            try:
+                check("isolated practice window",practice.practice and len(practice.shelf.docs)==2
+                      and practice.shelf.root.parent==Path(temp)/"preview")
+                practice.choose()
+                practice.integration()
+                check("practice blocks install and switch","练习" in practice.statusBar().currentMessage())
+            finally:
+                practice.close()
+                if old_home is None:
+                    os.environ.pop("CODEX_HOME",None)
+                else:
+                    os.environ["CODEX_HOME"]=old_home
             check("sample originals",all((root/p.relative_to(SAMPLES)).read_bytes()==p.read_bytes()
                                          for p in SAMPLES.rglob("*.md")))
     except Exception:

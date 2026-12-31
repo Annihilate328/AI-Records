@@ -14,16 +14,45 @@ from desk.preferences import Preferences
 from desk.editor import tell
 
 
+def practice_window(base):
+    """Exercise the desktop without consulting the installed preferences or default library."""
+    from check_context import regular
+    from desk import portable
+    from desk.widgets import ASSETS
+    for parent in reversed([base,*base.parents]):
+        if parent.exists():
+            regular(parent,True)
+    base.mkdir(exist_ok=True)
+    regular(base,True)
+    root = base/"练习资料库"
+    os.environ["CODEX_HOME"] = str(base/"no-codex")
+    prefs = Preferences(base/"练习设置")
+    window = Window(root,prefs)
+    window.practice = True
+    if not prefs.get("introduced",False,True) and not window.shelf.docs:
+        sample = (ASSETS/"example.md").read_text(encoding="utf8")
+        plan = portable.save(window.shelf,portable.parse(sample))
+        update = sample.replace("通勤阅读计划","第二周阅读进展").replace("3 个要点","2 条结论")
+        portable.save(window.shelf,portable.parse(update))
+        prefs.set("introduced",True,True)
+        window.refresh()
+        window.locate(plan)
+    window.setWindowTitle("独立练习 · "+window.windowTitle())
+    window.notice("练习资料库 · 可在「通勤阅读计划」右键选择「合并记录…」。")
+    return window
+
+
 def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--practice",type=Path)
     mode.add_argument("--demo",action="store_true")
     mode.add_argument("--root",type=Path)
     mode.add_argument("--verify",type=Path,metavar="NEW_DIRECTORY")
     args = parser.parse_args()
     app = QApplication(["AI知识库"])
     app.setApplicationName("AI 知识资料库")
-    app.setApplicationVersion("1.6.5")
+    app.setApplicationVersion("1.6.6")
     app.setStyle("Fusion")
     if args.verify:
         from desk.verify import run
@@ -33,6 +62,16 @@ def main():
         tell(app.activeWindow(),"操作未完成",str(value) if isinstance(value,FAILURES)
              else "请保留草稿并检查文件，必要时关闭后重试。")
     sys.excepthook = error
+    practice = getattr(sys, "frozen", False) and Path(sys.executable).stem.lower().startswith("ai-records-practice-")
+    if practice or args.practice:
+        try:
+            base = Path(sys.executable).parent/"练习空间" if practice else args.practice.absolute()
+            window = practice_window(base)
+        except FAILURES as exc:
+            tell(None,"无法打开练习空间",str(exc) or "请在可写目录中运行。")
+            return 1
+        window.show()
+        return app.exec()
     if args.demo:
         prefs, root = Preferences(), SAMPLES
     else:

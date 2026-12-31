@@ -1,5 +1,6 @@
 """Optional, user-initiated setup. Never launch a command taken from a TOML file."""
 import os
+from hashlib import sha256
 import shutil
 import subprocess
 import sys
@@ -76,8 +77,48 @@ def inspect_setup(root):
     return "\n".join(lines),owned,folder,bool(cfg)
 
 
+# Keep the existing Python environment and MCP command. Stage a new
+# complete bundle beside a verified previous one, never replace local edits.
+_PREVIOUS = {
+    "manage.py": "f2beaed80005f88dc49c940ec45ffa98b1c83122f3dd847b3d104429c4b864d4",
+    "skill_status.py": "eaa5397604554e8334b3d8daa71db033bc0f5488e75be3d2f694b3c57bf9a7f7",
+    "requirements.txt": "f723ddab27f620b594b6bd2e6e757c36b6f7f6e544c170285feab6698e01f6f2",
+    "skills/find-discussion/SKILL.md": "175c2d0e085775fcb14fa40ea564ad3ea9ee6e5a5b1527a51a31b52d7caa3497",
+    "skills/find-discussion/agents/openai.yaml": "e109f4eb6cd91154c2661868f009a847f3b13cf19221b269b041d186f9d6c967",
+    "skills/save-discussion/SKILL.md": "0b87d8c1a0e46edb011a33d3a1150367a5215b8a2376dfe0a541a608942372d8",
+    "skills/save-discussion/agents/openai.yaml": "3985bfdf4d92d6ba7b38e3cd3364206a1cfe9a7322a9e4ee5a7fc39dc5dda910",
+    "skills/save-discussion/scripts/archive.py": "7adc355ff3f98f78ace19aa09839f0ae0dc8aa8b33fb03a6abb7cb89672e1b1c",
+    "skills/save-discussion/scripts/associations.py": "57e37aecda513a51dd10b5ae5e11d63e49866ab874aebfc05c9c920f4a156a66",
+    "skills/save-discussion/scripts/chatgpt_import.py": "866abb5d77a3dfc4e92623c3176bb0838121526bd260490505461254db55efc5",
+    "skills/save-discussion/scripts/check_context.py": "8063c81b93938a93292dc5ea3a0a65cb21427db1591c522017d9a5724d595841",
+    "skills/save-discussion/scripts/library.py": "5dd13886c39beb416e78fc8b8c841f344776d6c3384b69af5112e4ad2a6cbe98",
+    "skills/save-discussion/scripts/revisions.py": "524072081144c525344938ff6ca7d223d2d2a2647cb4b2737bc7f3f9ba7a9ab9",
+    "skills/save-discussion/scripts/sections.py": "803c08c34dc3a77f1e535299ad82ba6450fe727a503c243baaa0207553bec405",
+    "skills/save-discussion/scripts/server.py": "2e650e9cbbee2bc3233dfbd107c6a2d9768da1ea61dd7fa3ab9fd5084c168255",
+    "skills/save-discussion/scripts/topics.py": "12297ebbb11073533c815efba2448e7ea3ad108d0798b628b70ecc5cc318ac27"
+}
+
+
+def payload_dir():
+    target = managed()
+    old = target/"manage.py"
+    if not old.exists():
+        return target
+    regular(old)
+    if sha256(old.read_bytes().replace(b"\r\n",b"\n")).hexdigest() != _PREVIOUS["manage.py"]:
+        return target
+    for rel, digest in _PREVIOUS.items():
+        file = target/rel
+        for folder in reversed(file.parents):
+            regular(folder,True)
+        regular(file)
+        if sha256(file.read_bytes().replace(b"\r\n",b"\n")).hexdigest() != digest:
+            raise ValueError("旧版本机集成有改动，请先核对："+rel)
+    return target/"component-166"
+
+
 def stage():
-    target=managed()
+    target=payload_dir()
     for parent in reversed([target,*target.parents]):
         if parent.exists():
             regular(parent,True)
@@ -119,6 +160,7 @@ class Worker(QThread):
             if self.action!="install" and not (owned and folder):
                 raise ValueError("没有可操作的本机集成。")
             stage()
+            payload=payload_dir()
             python=interpreter()
             if self.action=="install":
                 if exists and folder!=self.root:
@@ -132,8 +174,8 @@ class Worker(QThread):
                     self.log.emit("正在建立专用 Python 环境…")
                     self.command(base,"-I","-m","venv",".venv")
                 self.log.emit("正在安装依赖，可能需要几分钟…")
-                self.command(python,"-I","-m","pip","install","-r","requirements.txt")
-            cmd=[python,"-I","-B","-X","utf8","manage.py"]
+                self.command(python,"-I","-m","pip","install","-r",payload/"requirements.txt")
+            cmd=[python,"-I","-B","-X","utf8",payload/"manage.py"]
             target=folder or self.root
             if self.action!="status":
                 self.log.emit(self.command(*cmd,self.action,"--root",target))

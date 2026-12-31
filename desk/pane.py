@@ -1,5 +1,6 @@
 """Version-aware reading, navigation and explicit clipboard actions."""
 from pathlib import Path
+from dataclasses import replace
 from html import escape
 import re
 import sqlite3
@@ -10,7 +11,8 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFrame, QMenu, QSi
 
 from check_context import Refused
 from revisions import history
-from desk import formatting as fmt, restore
+from desk import formatting as fmt, restore, merging, conversation, reading
+from desk.conversation import marker, subtitle
 from desk.editor import tell
 from desk.link_dialog import LinkDialog, can_manage_links
 from desk.shelf import Stale, local, warnings
@@ -89,7 +91,10 @@ class Pane(QFrame):
         row.addWidget(self.edit)
         self.copy = btn("复制 ▾", self.copy_menu)
         row.addWidget(self.copy)
-        self.continue_button = btn("复制继续讨论指令", self.copy_continuation, "mainAction")
+        self.archive_more = btn("继续归档", lambda: conversation.arm(win,self.doc), "mainAction")
+        self.archive_more.setToolTip("复制本主题专用提示词，回到原对话发送。新标题只作为本次版本说明。")
+        row.addWidget(self.archive_more)
+        self.continue_button = btn("继续讨论 ▾", self.discuss)
         row.addWidget(self.continue_button)
         self.col.addWidget(frame)
         self.memberships = label("", "meta")
@@ -138,7 +143,11 @@ class Pane(QFrame):
         return super().eventFilter(obj, event)
 
     def favorite(self):
-        self.win.prefs.toggle("starred", self.doc.topic_id)
+        from desk.organize import grouped_membership
+        w = self.win
+        current = w.prefs.get("starred",[])
+        w.prefs.set("starred",grouped_membership(w.shelf.view,current,[self.doc.topic_id],
+                    not w.shelf.view.contains(current,self.doc.topic_id)))
         self.win.list_notes(keep=True)
 
     def more_menu(self):
@@ -154,9 +163,16 @@ class Pane(QFrame):
             topic = self.doc.topic_id
             entries.insert(0, ("对话关联", lambda: self.show_links(topic)))
         for project, keys in w.projects().items():
-            projects.append((("移除   " if self.doc.topic_id in keys else "加入   ")+project,
-                            lambda key=project,add=doc.topic_id not in keys: w.project_toggle(key,doc,add)))
+            projects.append((("移除   " if w.shelf.view.contains(keys,self.doc.topic_id) else "加入   ")+project,
+                            lambda key=project,add=not w.shelf.view.contains(keys,doc.topic_id): w.project_toggle(key,doc,add)))
         if not w.demo:
+            view = w.shelf.view
+            if self.can_collect():
+                entries.append(("继续归档 · 文件备用", current(lambda: conversation.arm(w,doc,True))))
+            if merging.eligible(w.shelf, view.owner(doc.topic_id)) and not view.issues:
+                entries.append(("合并记录…", current(lambda: conversation.join(w,doc))))
+            if view.linked(doc.topic_id):
+                entries.append(("管理合并…", current(lambda: conversation.join(w,doc,True))))
             entries += [None, ("另存为独立笔记", lambda: w.edit(False, True))]
             if self.can_restore():
                 entries.append(("恢复历史版本或章节…", self.choose_restore))
@@ -173,7 +189,25 @@ class Pane(QFrame):
 
     def show_links(self, topic):
         if can_manage_links(self.win, self.doc) and self.doc.topic_id == topic:
-            LinkDialog(self.win, self.chain()[-1]).open()
+            LinkDialog(self.win, self.win.shelf.groups[topic][-1]).open()
+
+    def can_collect(self):
+        w = self.win
+        return bool(self.doc and not w.demo and not w.shelf.view.issues and
+                    merging.eligible(w.shelf, w.shelf.view.owner(self.doc.topic_id)))
+
+    def discuss(self):
+        d, w = self.doc, self.win
+        if not d or w.demo:
+            return
+        if d.scope not in ("外部导入","本地笔记"):
+            return self.copy_continuation()
+        items = [("复制 AI 继续讨论提示词", lambda: conversation.copy_ai(w,d))]
+        if CHATGPT_SOURCE.fullmatch(d.source):
+            items.append(("打开原 ChatGPT 对话", lambda: conversation.open_source(w,d)))
+        if can_manage_links(w,d) and not w.shelf.view.linked(d.topic_id):
+            items.append(("复制 Codex 继续讨论指令", lambda: self.copy_latest(False,d)))
+        popup(self.continue_button, items)
 
     def copy_continuation(self):
         self.copy_latest(False)
@@ -183,7 +217,7 @@ class Pane(QFrame):
         if expected is not None and expected is not doc:
             w.notice("阅读中的资料已变化，请重新选择。剪贴板未更改。")
             return
-        if not can_manage_links(w, doc):
+        if not can_manage_links(w, doc) or w.shelf.view.linked(doc.topic_id):
             return
         try:
             current = w.shelf.current(doc)
@@ -209,7 +243,7 @@ class Pane(QFrame):
     def copy_menu(self):
         d = self.doc
         actions = [("复制 Markdown 正文", lambda: self.win.copy(d.body))]
-        if can_manage_links(self.win, d):
+        if can_manage_links(self.win, d) and not self.win.shelf.view.linked(d.topic_id):
             name = "复制原 ChatGPT 对话续存指令" if CHATGPT_SOURCE.fullmatch(self.chain()[-1].source) else "复制最新版续存指令"
             actions.insert(0, (name, lambda: self.copy_latest(True, d)))
         if self.sections and self.toc.currentIndex() >= 0:
@@ -217,9 +251,9 @@ class Pane(QFrame):
         if self.view.textCursor().hasSelection():
             actions.insert(0, ("复制选中内容", self.view.copy))
         if not local(d) or d.portable:
-            actions += [("复制当前成果", lambda: self.win.copy(fmt.selection_text(d, "成果"))),
-                        ("复制讨论背景", lambda: self.win.copy(fmt.selection_text(d, "背景")))]
-            if not self.win.demo and not local(d):
+            actions += [("复制当前成果", lambda: self.win.copy(fmt.selection_text(d, "成果", self.win.shelf.view))),
+                        ("复制 AI 继续讨论提示词", lambda: conversation.copy_ai(self.win,d))]
+            if not self.win.demo and not local(d) and not self.win.shelf.view.linked(d.topic_id):
                 commands = [("查找当前版", lambda: self.win.copy("$find-discussion "+d.record_id))]
                 if self.is_latest() and d.topic_id not in self.win.shelf.broken and not CHATGPT_SOURCE.fullmatch(d.source):
                     commands.append(("追加", lambda: self.win.copy("$save-discussion 追加 "+d.record_id)))
@@ -227,10 +261,10 @@ class Pane(QFrame):
         popup(self.copy, actions)
 
     def chain(self):
-        return self.win.shelf.groups[self.doc.topic_id]
+        return self.win.shelf.view.chain(self.doc.topic_id)
 
     def is_latest(self):
-        return self.chain()[-1].record_id == self.doc.record_id
+        return self.win.shelf.view.latest(self.doc.topic_id).record_id == self.doc.record_id
 
     def remember(self):
         if self.doc and self.rendered_tab == 0 and not self.search_preview and self.win.prefs.get("history", True):
@@ -249,29 +283,34 @@ class Pane(QFrame):
         self.kind.setVisible(d.kind not in ("教程", "讨论", "混合", "笔记") and len(chain)==1)
         self.versions.setVisible(len(chain) > 1)
         self.versions.clear()
+        view = w.shelf.view
+        tip = view.latest(d.topic_id)
         for v in chain:
-            self.versions.addItem(f"V{v.version}"+("  最新" if v is chain[-1] else ""))
-            self.versions.setItemData(self.versions.count()-1, escape(str(v.date)[:16]+"  "+v.change), Qt.ToolTipRole)
+            self.versions.addItem(marker(view,v)+("  最新" if v.record_id == tip.record_id else ""))
+            self.versions.setItemData(self.versions.count()-1, escape(str(v.date)[:16]+"  "+(subtitle(view,v) or v.title)), Qt.ToolTipRole)
             if v.record_id == d.record_id:
                 self.versions.setCurrentIndex(self.versions.count()-1)
         self.versions.setEnabled(len(chain)>1)
-        self.title.setText(d.title)
+        self.title.setText(view.title(d))
         self.title.setToolTip(escape(d.title))
         date = d.date.strftime("%Y-%m-%d")
         details = [d.kind, date, d.mode, d.source, d.source_date, *["#"+t for t in d.tags]]
         self.meta.setText("   ".join([d.source_date or date, *["#"+t for t in d.tags]]))
         self.meta.setToolTip(escape(" · ".join(filter(None, details)))+"<br>"+escape(str(d.path.relative_to(w.shelf.root))))
-        memberships = [name for name,ids in w.projects().items() if d.topic_id in ids]
+        memberships = [name for name,ids in w.projects().items() if view.contains(ids,d.topic_id)]
         info = "所属专题    "+"、".join(memberships) if memberships else "尚未加入专题"
         self.organize_btn.setToolTip(escape(info)+"<br>管理专题、收藏和本机标签")
         self.memberships.setVisible(bool(memberships))
         self.memberships.setText(info)
         self.memberships.setToolTip(escape(info))
-        self.star.setIcon(icon("star", w.dark, d.topic_id in w.prefs.get("starred", [])))
+        self.star.setIcon(icon("star", w.dark, view.contains(w.prefs.get("starred", []),d.topic_id)))
         self.more.setIcon(icon("more", w.dark))
         self.more.setToolTip("对话关联、专题与导出" if can_manage_links(w, d) else "专题与导出")
-        self.continue_button.setVisible(can_manage_links(w, d))
-        self.continue_button.setToolTip(f"复制最新版 V{chain[-1].version} 的继续讨论指令，粘贴到 Codex 使用")
+        self.archive_more.setVisible(self.can_collect())
+        codex = d.scope not in ("外部导入","本地笔记")
+        self.continue_button.setVisible(not w.demo and (not local(d) or d.portable) and (not codex or can_manage_links(w,d)))
+        self.continue_button.setText("继续讨论 · Codex" if codex else "继续讨论 ▾")
+        self.continue_button.setToolTip("复制最新版的本机 Codex 指令" if codex else "复制所选版本的实际内容，带到任意 AI 对话")
         self.edit.setVisible(not w.demo and local(d) and self.is_latest())
         self.edit.setIcon(icon("edit", w.dark))
         bad = d.topic_id in w.shelf.broken
@@ -287,8 +326,14 @@ class Pane(QFrame):
             alerts.append("版本链需要核对，已暂停修订、历程和对比。")
         if d.coverage == "partial":
             alerts.append("仅部分对话可核对。"+" ".join(warnings(d))[:180])
-        if not self.is_latest():
-            alerts.append(f"当前为历史版本，最新版是 V{chain[-1].version}。")
+        if view.linked(d.topic_id):
+            alerts.append("已关联 · 在「更多 → 管理合并」中查看或撤销。")
+        if view.mode(d.topic_id) == "stage":
+            alerts.append("阶段记录，未替代最新完整版本。")
+        elif not self.is_latest():
+            alerts.append(f"当前为历史版本，最新版是 {marker(view,tip)}。")
+        if subtitle(view,d):
+            alerts.insert(0, subtitle(view,d))
         self.warning.setText("  ".join(alerts))
         self.warning.setVisible(bool(alerts))
         self.view.default_size = w.size_px
@@ -368,7 +413,13 @@ class Pane(QFrame):
             self.win.copy(self.sections[i][1])
 
     def timeline(self):
-        events = self.win.shelf.events(self.doc.topic_id)
+        shelf = self.win.shelf
+        if shelf.view.linked(self.doc.topic_id):
+            # Timeline anchors need an ordinal even for stage-only entries.
+            events = reading.timeline(replace(shelf.current(d),version=i)
+                                      for i,d in enumerate(self.chain(),1))
+        else:
+            events = shelf.events(self.doc.topic_id)
         selector = combo(["全部阶段", *dict.fromkeys(e["stage"] for e in events)])
         self.tools.setVisible(selector.count()>2)
         if getattr(self,"stage_record",None) == self.doc.record_id:
@@ -383,12 +434,13 @@ class Pane(QFrame):
             self.stage_record, self.stage_name = self.doc.record_id, selector.currentText()
             n = sum(1 for e in events if not stage or stage == e["stage"])
             count.setText(f"{n} / {len(events)} 条记录" if stage else f"共 {n} 条记录")
-            self.view.display_html(fmt.timeline_html(events, stage, self.win.dark))
+            self.view.display_html(fmt.timeline_html(events, stage, self.win.dark,
+                                                       [marker(shelf.view,d) for d in self.chain()]))
         selector.activated.connect(update)
         update()
 
     def diff(self):
-        items = [f"V{d.version}" for d in self.chain()]
+        items = [marker(self.win.shelf.view,d) for d in self.chain()]
         self.a, self.b = combo(items), combo(items)
         ids = [d.record_id for d in self.chain()]
         if getattr(self, "pair_record", None) == self.doc.record_id and all(k in ids for k in self.pair_ids):
@@ -425,23 +477,29 @@ class Pane(QFrame):
     def compare(self):
         self.restore_button.setEnabled(False)
         try:
-            x,y = self.win.shelf.pair(self.doc.topic_id,self.a.currentIndex(),self.b.currentIndex())
+            shelf = self.win.shelf
+            if shelf.view.linked(self.doc.topic_id):
+                chain = self.chain()
+                x,y = (shelf.current(chain[i]) for i in (self.a.currentIndex(),self.b.currentIndex()))
+            else:
+                x,y = self.win.shelf.pair(self.doc.topic_id,self.a.currentIndex(),self.b.currentIndex())
             self.pair_record, self.pair_ids = self.doc.record_id, (x.record_id, y.record_id)
-            self.a.setToolTip(f"对比前　V{x.version}")
-            self.b.setToolTip(f"对比后　V{y.version}")
+            self.a.setToolTip("对比前　"+marker(shelf.view,x))
+            self.b.setToolTip("对比后　"+marker(shelf.view,y))
             self.changes_only = self.only.isChecked()
             self.side_by_side = self.side.isChecked()
             if x.record_id == y.record_id:
                 self.view.display_html("<p>请选择两个不同的版本进行对比。</p>")
                 return
             self.restore_button.setEnabled(self.can_restore())
-            self.view.display_html(fmt.diff_html(x, y, self.changes_only, self.win.dark, self.side_by_side))
+            self.view.display_html(fmt.diff_html(x, y, self.changes_only, self.win.dark, self.side_by_side, labels=(marker(shelf.view,x),marker(shelf.view,y))))
         except (Stale, ValueError, Refused, RecursionError) as exc:
             self.view.display_html(fmt.plain(str(exc) or "原件已变化，请刷新后再试。"))
 
     def can_restore(self):
         shelf = self.win.shelf
-        return (self.doc is not None and restore.writable(shelf, self.win.demo)
+        return (self.doc is not None and not shelf.view.linked(self.doc.topic_id)
+                and not CHATGPT_SOURCE.fullmatch(self.doc.source) and restore.writable(shelf, self.win.demo)
                 and self.doc.topic_id not in shelf.broken and len(shelf.groups.get(self.doc.topic_id, ())) > 1)
 
     def choose_restore(self):
@@ -537,7 +595,7 @@ class Pane(QFrame):
         key = url.toString()
         if self.rendered_tab == 1 and key.startswith("version:"):
             for i,d in enumerate(self.chain()):
-                if key == f"version:{d.version}":
+                if key == f"version:{i+1}":
                     self.version(i)
                     return
         path = self.view.paths.get(key)

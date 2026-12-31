@@ -200,7 +200,7 @@ class NoteRows(QAbstractListModel):
 
     def reset_rows(self, shelf, rows, favorites):
         self.beginResetModel()
-        self.shelf, self.rows, self.favorites = shelf, rows, set(favorites)
+        self.shelf, self.rows, self.favorites = shelf, rows, shelf.view.owners(favorites) if shelf else set()
         self.preview = None
         self.endResetModel()
 
@@ -213,14 +213,20 @@ class NoteRows(QAbstractListModel):
         hit = self.rows[index.row()]
         if role == Qt.UserRole:
             return hit.record_id
-        d = self.preview if self.preview and self.preview.topic_id == hit.topic_id else hit
+        view = self.shelf.view
+        d = self.preview if self.preview and view.owner(self.preview.topic_id) == view.owner(hit.topic_id) else hit
         if role in (Qt.DisplayRole, Qt.AccessibleTextRole):
-            return d.title
+            return view.title(d)
         if role == Qt.UserRole+1:
-            latest = self.shelf.groups[d.topic_id][-1]
-            version = f"V{d.version}" + (" · 历史" if d.record_id != latest.record_id else "")
-            return (d.title, self.shelf.summary(d) or d.path.name, d.kind, version,
-                    d.date.strftime("%Y.%m.%d"), d.topic_id in self.favorites)
+            latest = view.latest(d.topic_id)
+            version = f"V{view.number(d)}"
+            if view.mode(d.topic_id) == "stage":
+                version = f"阶段 {view.number(d)}"
+            elif d.record_id != latest.record_id:
+                from desk.shelf import hit_label
+                version = hit_label(d,latest,view.number) if d.record_id == hit.record_id else version+" · 历史"
+            return (view.title(d), self.shelf.summary(d) or d.path.name, d.kind, version,
+                    d.date.strftime("%Y.%m.%d"), view.owner(d.topic_id) in self.favorites)
 
 
 class NoteList(QListView):
@@ -361,7 +367,12 @@ class Reader(QTextBrowser):
     def highlight(self, query):
         hits = []
         doc = self.document()
-        for word in query.split()[:24]:
+        from desk.shelf import search_terms
+        try:
+            words = search_terms(query)
+        except ValueError:
+            words = []
+        for word in words:
             cursor = QTextCursor(doc)
             while len(hits)<300:
                 cursor = doc.find(word, cursor)

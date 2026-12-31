@@ -4,6 +4,12 @@
 
 **[使用与维护](README.md)** · [桌面使用指南](docs/desktop.md) · [正常归档](docs/example.md) · [长对话缺口示例](docs/partial-example.md)
 
+## V1.6.6 · 同一讨论的多次归档
+
+[正式版说明](docs/releases/v1.6.6/README.md) · [使用手册](docs/manual/README.md)
+
+桌面续存由本机选定目标，候选提示不授予写入权。合并视图独立于物理版本链，ZIP 纳入经核对的关系清单。手动 Codex 协议保留 1.5.0。
+
 ## V1.6.5-r1 · 导航与组合筛选
 
 文件版本 1.6.5.1，安装与登记继续使用 1.6.5。[修订说明](docs/releases/v1.6.5-r1/README.md) · [操作手册](docs/manual/README.md)

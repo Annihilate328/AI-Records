@@ -29,6 +29,14 @@ VERSION = re.compile(r"版本　V([1-9][0-9]{0,8}) · (续存|追加) · 主题 
 VERSION_FILE = re.compile(r"--discussion-revision-([0-9a-f]{32})-[0-9a-f]{32}\.md$")
 MAX_BYTES = 2 * 1024 * 1024
 EXTERNAL = "外部导入"
+REPORTED_GAP = "> **范围检查 · 部分可核对**　外部导入，已报告内容缺口，原对话未独立核验。"
+CHATGPT_SOURCE = re.compile(r"https://chatgpt\.com/c/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+
+
+def is_chatgpt_source(source):
+    return bool(CHATGPT_SOURCE.fullmatch(source or ""))
+
+
 UNVERIFIED = "> **范围检查 · 原对话未核验**　仅导入 Markdown，未读取原始对话。"
 Term = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
 Activation = Annotated[str, Field(min_length=1, max_length=110)]
@@ -128,6 +136,7 @@ class Document:
     notice: str = ""
     source_thread: str = ""
     source_checkpoint: str = ""
+    thread_hint: str = ""
 
     def metadata(self):
         return dict(record_id=self.record_id, title=self.title, date=self.date.isoformat(),
@@ -237,9 +246,14 @@ def _managed_header(head: str, record_id: str):
         raise ValueError("record coverage")
     if external:
         _check_import(fields["source"], fields["source_date"], fields["fingerprint"])
-        if checks != [UNVERIFIED]:
+        if checks not in ([UNVERIFIED], [REPORTED_GAP]):
             raise ValueError("external coverage")
-        fields["coverage"] = "unknown"
+        fields["coverage"] = "partial" if checks == [REPORTED_GAP] else "unknown"
+        hints = [s.partition("　")[2] for s in lines if s.startswith("对话标记　")]
+        if hints:
+            if len(hints) != 1 or not re.fullmatch("[a-f0-9]{24}", hints[0]):
+                raise ValueError("对话标记无效。")
+            fields["thread_hint"] = hints[0]
     else:
         warning = COVER.fullmatch(checks[0])
         if (not warning or fields["source"] != "Codex"
@@ -318,12 +332,19 @@ def _check_duplicate(root, fingerprint):
 
 
 def import_record(root: Path, *, title: str, kind: str, tags: list[str], body: str, source: str,
-                  date: str, fingerprint: str, parent: Document | None = None) -> Document:
+                  date: str, fingerprint: str, parent: Document | None = None,
+                  revision_title: str = "", thread_hint: str = "", confirmed_gap: bool = False) -> Document:
     """Publish a confirmed desktop preview. No external ID, location or verification is accepted."""
     from revisions import exclusive, history
 
     _labels(title, kind, tags)
     _check_import(source, date, fingerprint)
+    if revision_title and not _label(revision_title):
+        raise Refused("请使用一到一百字的版本标题。")
+    if thread_hint and not re.fullmatch("[a-f0-9]{24}", thread_hint):
+        raise Refused("无效的对话标记。")
+    if type(confirmed_gap) is not bool or (confirmed_gap and not is_chatgpt_source(source)):
+        raise Refused("无法核实缺口标记。")
     if (not isinstance(body, str) or "\x00" in body or "\r" in body or len(body) > MAX_BYTES
             or not body.startswith("## 当前结论\n") or not body.partition("\n## ")[0][len("## 当前结论"):].strip()):
         raise ValueError("请提供以“## 当前结论”开头、含可用结论或进展的正文。")
@@ -339,7 +360,11 @@ def import_record(root: Path, *, title: str, kind: str, tags: list[str], body: s
             raise Refused("只能为已选中的同名外部导入记录建立新版。")
         suffix = "--discussion-revision-" + parent.topic_id
         lines += ["", f"版本　V{parent.version + 1} · 续存 · 主题 {parent.topic_id} · 上版 {parent.record_id}"
-                  f" · SHA-256 {parent.digest}", "", "修改说明　导入新版 Markdown"]
+                  f" · SHA-256 {parent.digest}", "", "修改说明　" + plain(revision_title or "导入新版 Markdown")]
+        if not thread_hint:
+            thread_hint = parent.thread_hint
+    if thread_hint:
+        lines += ["", "对话标记　" + thread_hint]
 
     def verify_parent():
         if parent is not None:
@@ -350,7 +375,7 @@ def import_record(root: Path, *, title: str, kind: str, tags: list[str], body: s
                     or current.title != title or current.scope != EXTERNAL):
                 raise Refused("所选版本已变化或不再是最新的导入记录，请刷新后重选。")
 
-    lines += ["", UNVERIFIED, "", body]
+    lines += ["", REPORTED_GAP if confirmed_gap else UNVERIFIED, "", body]
     data = "\n".join(lines).encode()
     if len(data) > MAX_BYTES:
         raise ValueError("加上本机记录信息后超出 2 MiB，请精简内容。")

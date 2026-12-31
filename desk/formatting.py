@@ -180,11 +180,12 @@ def record_html(html, sections, kind, dark):
     return "".join(parts)
 
 
-def selection_text(doc, mode):
+def selection_text(doc, mode, view=None):
     """Only use the chosen document. Never promote a suggestion to a conclusion."""
     if local(doc) and not doc.portable:
         return doc.body
-    data = [f"# {doc.title} · V{doc.version}"]
+    from desk.conversation import marker
+    data = [f"# {view.title(doc)} · {marker(view,doc)}" if view else f"# {doc.title} · V{doc.version}"]
     if doc.coverage == "partial":
         data.append("仅整理可核实部分，上下文存在缺口。")
     if doc.coverage == "unknown":
@@ -206,14 +207,15 @@ def selection_text(doc, mode):
     return "\n\n".join(data)
 
 
-def timeline_html(events, stage, dark):
+def timeline_html(events, stage, dark, labels=None):
     result, last = [], None
     for e in events:
         if stage and e["stage"] != stage:
             continue
         if e["version"] != last:
             last = e["version"]
-            result.append(f'<h3><a href="version:{last}">V{last}　查看该版</a></h3>')
+            title = labels[last-1] if labels and 0 < last <= len(labels) else f"V{last}"
+            result.append(f'<h3><a href="version:{last}">{plain(title)}　查看该版</a></h3>')
         color = palette(dark).accent
         if e["stage"] in ("待验证", "已放弃"):
             color = "#e8ad70" if dark else "#a05b27"
@@ -232,17 +234,18 @@ def _visible(text):
     return plain(text).replace("\t", "    ").replace("  ", "&nbsp; ") or "空行"
 
 
-def diff_html(left, right, changes_only, dark, side=True):
+def diff_html(left, right, changes_only, dark, side=True, labels=None):
+    a_title,b_title = labels or (f"V{left.version}",f"V{right.version}")
     from desk import comparison
 
     totals, blocks = comparison.compare(left, right, changes_only)
     if not totals["changed_blocks"]:
         return "<p>两版正文和对比范围内的内容一致。</p>"
     theme = palette(dark)
-    out = [f'<p><b>V{left.version} → V{right.version}</b>　'
+    out = [f'<p><b>{a_title} → {b_title}</b>　'
            f'{totals["changed_blocks"]} 节有变化　·　{_counts(totals)}</p>']
     if right.change:
-        out.append(f'<p class="sub">V{right.version} 修改说明　'+plain(right.change)+'</p>')
+        out.append(f'<p class="sub">{b_title} 修改说明　'+plain(right.change)+'</p>')
 
     removed = theme.panel, theme.accent, theme.hit, "−"
     added = (("#183634", "#88E3C7", "#176255", "+") if dark else
@@ -251,8 +254,8 @@ def diff_html(left, right, changes_only, dark, side=True):
     cols = 2 if side else 1
     out.append('<table width="100%" cellspacing="0" cellpadding="6">')
     if side:
-        out.append(f'<tr><th width="50%">对比前　V{left.version}</th>'
-                   f'<th width="50%">对比后　V{right.version}</th></tr>')
+        out.append(f'<tr><th width="50%">对比前　{a_title}</th>'
+                   f'<th width="50%">对比后　{b_title}</th></tr>')
 
     def cell(text, colors):
         bg, fg, _, sign = colors

@@ -124,7 +124,7 @@ class LibraryTests(unittest.TestCase):
         self.assertFalse(w.shelf.errors)
         with patch("desk.window.tell") as report:
             w.health()
-        self.assertIn("各主题最新版中，1 个有对话缺口，0 个包含待验证事项", report.call_args.args[2])
+        self.assertIn("各主题最新版中，1 个有对话缺口，0 个未核对，0 个包含待验证事项", report.call_args.args[2])
         self.click_pending("部分可核对")
         self.assertEqual(w.pane.doc.record_id, other)
         w.latest.click()
@@ -178,7 +178,8 @@ class LibraryTests(unittest.TestCase):
         w.toggle_filters()
         self.app.processEvents()
         self.assertLess(w.nav.count(), 11)
-        self.assertEqual(len(w.filter_panel.buttons), 8)
+        self.assertEqual(len(w.filter_panel.buttons), 9)
+        self.assertIn('未核对', w.filter_panel.buttons)
         self.assertTrue(w.folder.isVisible())
         w.filter("讨论")
         w.query.setText("阅读")

@@ -147,6 +147,8 @@ V142 = {'find-discussion': {'SKILL.md': 'c5b584b467f2674dcc5fc7f765d37f161eb8303
                      'scripts/server.py': 'cfb38801815236ad5b09f58c516638e55f8fbeb11a7c6089b78ee4e853468d66',
                      'scripts/topics.py': '12297ebbb11073533c815efba2448e7ea3ad108d0798b628b70ecc5cc318ac27'}}
 PYTHON = REPO / ".venv/Scripts/python.exe"
+if REPO.name == "component-166" and REPO.parent.name == "Codex-1.5.0":
+    PYTHON = REPO.parent / ".venv/Scripts/python.exe"
 
 
 def require(condition, description):
@@ -251,6 +253,28 @@ def stage_config(staging, action, root, original):
     return file
 
 
+# Recognise only the exact, unchanged pre-1.6.6 manual components.
+V150 = {
+    "save-discussion": {
+        "SKILL.md": "0b87d8c1a0e46edb011a33d3a1150367a5215b8a2376dfe0a541a608942372d8",
+        "agents/openai.yaml": "3985bfdf4d92d6ba7b38e3cd3364206a1cfe9a7322a9e4ee5a7fc39dc5dda910",
+        "scripts/archive.py": "7adc355ff3f98f78ace19aa09839f0ae0dc8aa8b33fb03a6abb7cb89672e1b1c",
+        "scripts/associations.py": "57e37aecda513a51dd10b5ae5e11d63e49866ab874aebfc05c9c920f4a156a66",
+        "scripts/chatgpt_import.py": "866abb5d77a3dfc4e92623c3176bb0838121526bd260490505461254db55efc5",
+        "scripts/check_context.py": "8063c81b93938a93292dc5ea3a0a65cb21427db1591c522017d9a5724d595841",
+        "scripts/library.py": "5dd13886c39beb416e78fc8b8c841f344776d6c3384b69af5112e4ad2a6cbe98",
+        "scripts/revisions.py": "524072081144c525344938ff6ca7d223d2d2a2647cb4b2737bc7f3f9ba7a9ab9",
+        "scripts/sections.py": "803c08c34dc3a77f1e535299ad82ba6450fe727a503c243baaa0207553bec405",
+        "scripts/server.py": "2e650e9cbbee2bc3233dfbd107c6a2d9768da1ea61dd7fa3ab9fd5084c168255",
+        "scripts/topics.py": "12297ebbb11073533c815efba2448e7ea3ad108d0798b628b70ecc5cc318ac27"
+    },
+    "find-discussion": {
+        "SKILL.md": "175c2d0e085775fcb14fa40ea564ad3ea9ee6e5a5b1527a51a31b52d7caa3497",
+        "agents/openai.yaml": "e109f4eb6cd91154c2661868f009a847f3b13cf19221b269b041d186f9d6c967"
+    }
+}
+
+
 def plan(action, current):
     parent = HOME/"skills"
     require(not parent.is_symlink() and not parent.is_junction(), "Skill 安装目录是链接，已停止。")
@@ -268,6 +292,8 @@ def plan(action, current):
         return "backup-v02", V02, list(SKILLS)
     if matches(TARGET, current["save-discussion"]) and matches(parent/"find-discussion", V03_FIND):
         return "backup-v03", {"find-discussion": V03_FIND}, ["find-discussion"]
+    if all(matches(parent/name, files) for name, files in V150.items()):
+        return "backup-v150", V150, list(SKILLS)
     if all(matches(parent/name, files) for name, files in V142.items()):
         return "backup-v142", V142, list(SKILLS)
     if all(matches(parent/name, files) for name, files in V141.items()):

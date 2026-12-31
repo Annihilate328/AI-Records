@@ -103,13 +103,14 @@ def _archive(root, source, latest, meta, body, change):
     topic = latest.topic_id
 
     def verify():
+        revisions.require_independent(root, topic)
         family, tip, old = revisions.history(root, latest.record_id, source.record_id)
         if (_identity(old) != _identity(source) or _identity(tip) != _identity(latest)
                 or family[-1].record_id != latest.record_id):
             raise Refused("版本已变化，请刷新后重新选择。")
         return family
 
-    with revisions.exclusive(root, topic):
+    with revisions.exclusive(root, "ar-merges"), revisions.exclusive(root, topic):
         family = verify()
         stamp = datetime.now().astimezone().isoformat(timespec="seconds")
         key = uuid4().hex
@@ -119,7 +120,9 @@ def _archive(root, source, latest, meta, body, change):
         # keep their links and revocations, including across an external import.
         if latest.scope == library.EXTERNAL:
             fields.update(source_date=meta.source_date, fingerprint=meta.fingerprint)
-            check = library.UNVERIFIED
+            if any(library.is_chatgpt_source(d.source) for d in family):
+                raise Refused("指定链接的对话请按原链接更新，恢复内容可另存为笔记。")
+            check = library.REPORTED_GAP if "partial" in (source.coverage, latest.coverage) else library.UNVERIFIED
             if source.source != latest.source:
                 issues.append(f"历史版来源 {source.source or '未注明'}，上版来源 {latest.source or '未注明'}")
         else:
@@ -137,6 +140,8 @@ def _archive(root, source, latest, meta, body, change):
                                       source=meta.source if scope == library.EXTERNAL else "Codex", **fields)
         lines += ["", f"版本　V{latest.version+1} · 续存 · 主题 {topic} · 上版 {latest.record_id}"
                   f" · SHA-256 {latest.digest}", "", "修改说明　" + archive.plain(change), "", check]
+        if latest.scope == library.EXTERNAL and latest.thread_hint:
+            lines.insert(lines.index(check), "对话标记　" + latest.thread_hint)
         lines.extend("> - " + archive.plain(s) for s in dict.fromkeys(issues))
         data = "\n".join([*lines, "", body]).encode()
         if len(data) > library.MAX_BYTES:

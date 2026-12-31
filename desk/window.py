@@ -341,6 +341,8 @@ class Window(QMainWindow):
         self.list_notes()
 
     def toggle_condition(self, key):
+        if key in ("部分可核对", "未核对"):
+            self.filters.discard("未核对" if key == "部分可核对" else "部分可核对")
         self.filters.symmetric_difference_update([key])
         self.list_notes()
 
@@ -380,7 +382,7 @@ class Window(QMainWindow):
         demo = demo or Path(root).is_relative_to(SAMPLES)
         root = SAMPLES if demo else Path(root)
         prefs = self.session if demo else self.real
-        self.receiver.stop()
+        self.receiver.stop(reset=True)
         self.watch.stop()
         try:
             if not demo:
@@ -410,7 +412,7 @@ class Window(QMainWindow):
         self.size_px = max(12,min(24,self.prefs.get("size",16,True)))
         if not demo:
             self.previous = root
-        self.setWindowTitle("知识资料库   ·   "+("示例库" if demo else str(root))+"   |   V1.6.5")
+        self.setWindowTitle("知识资料库   ·   "+("示例库" if demo else str(root))+"   |   V1.6.6")
         self.projects_expanded = True
         self.nav_state = None
         self.demo_badge.setVisible(demo)
@@ -541,7 +543,7 @@ class Window(QMainWindow):
 
     def pending_counts(self):
         return {mode: len(self.shelf.search(mode=mode, latest=True))
-                for mode in ("待验证", "部分可核对")}
+                for mode in ("待验证", "部分可核对", "未核对")}
 
     def open_pending(self, mode):
         self.reset()
@@ -580,6 +582,7 @@ class Window(QMainWindow):
         scope = self.project or ("我的收藏" if self.mode=="收藏" else self.mode) or "全部资料"
         self.section.setText(scope)
         prompt = scope if len(scope) <= 9 else "当前专题"
+        self.query.setToolTip('空格分隔的词可分散出现。用双引号查连续短语，例如 “3 个要点”。')
         self.query.setPlaceholderText("搜索"+prompt+"      Ctrl + K")
         self.section.setToolTip(f"{escape(self.section.text())} · {len(matches)} 个主题")
         self.order.setVisible(recent is None)
@@ -587,13 +590,14 @@ class Window(QMainWindow):
         self.matches = matches
         self.project_bar.setVisible(self.project in projects)
         members = set(topics or ()) & self.shelf.groups.keys() if self.project else set()
-        self.add_members.setEnabled(len(members)<len(self.shelf.groups))
+        self.add_members.setEnabled(len(self.shelf.view.owners(members))<len(self.shelf.view.owners(self.shelf.groups)))
         self.remove_members.setEnabled(bool(members))
         self.organize_bar.setVisible(bool(matches))
         self.result_count.setText(f"{len(matches)} 条资料")
         self.update_conditions()
+        owner = self.shelf.view.owner
         wanted = target or old
-        row = next((i for i, d in enumerate(matches) if d.topic_id == wanted.topic_id), 0) if wanted else 0
+        row = next((i for i, d in enumerate(matches) if owner(d.topic_id) == owner(wanted.topic_id)), 0) if wanted else 0
         lost = bool(automatic and old and old.record_id not in self.shelf.docs)
         with QSignalBlocker(self.notes.selectionModel()):
             self.notes.model().reset_rows(self.shelf, matches, favorites)
@@ -608,9 +612,9 @@ class Window(QMainWindow):
             self.blank()
             return
         selected = matches[row]
-        if target and selected.topic_id == target.topic_id:
+        if target and owner(selected.topic_id) == owner(target.topic_id):
             selected = target
-        elif old and not follow_latest and old.record_id in self.shelf.docs and selected.topic_id == old.topic_id:
+        elif old and not follow_latest and old.record_id in self.shelf.docs and owner(selected.topic_id) == owner(old.topic_id):
             selected = self.shelf.docs[old.record_id]
         if retain_view and old and selected.record_id == old.record_id:
             self.pane.doc = old
@@ -640,7 +644,7 @@ class Window(QMainWindow):
             return
         self.pages.setCurrentIndex(0)
         self.pane.open(d,tab)
-        extra = self.extra_tags.get(d.topic_id)
+        extra = self.shelf.view.labels(self.extra_tags,d.topic_id)
         if extra:
             tags = "本机标签    "+"    ".join("#"+t for t in extra)
             self.pane.meta.setText(self.pane.meta.text()+"     "+tags)
@@ -651,7 +655,8 @@ class Window(QMainWindow):
         if visit:
             self.pane.visit()
         self.statusBar().clearMessage()
-        self.pane.title.setToolTip(escape(f"{d.path.relative_to(self.shelf.root)}  ·  V{d.version}"))
+        from desk.conversation import marker
+        self.pane.title.setToolTip(escape(f"{d.path.relative_to(self.shelf.root)}  ·  {marker(self.shelf.view,d)}"))
 
     def locate(self, d):
         self.reset()
@@ -730,6 +735,9 @@ class Window(QMainWindow):
         self.notice(f"已复制 {len(text)} 个字符")
 
     def integration(self):
+        if getattr(self,"practice",False):
+            self.notice("独立练习模式不安装或更改 Codex 组件。")
+            return
         from desk.integration import Integration
         Integration(self).exec()
 
@@ -738,6 +746,7 @@ class Window(QMainWindow):
         popup(self.commands, first + [
             ("复制归档提示词    Ctrl + Shift + P",self.receiver.arm),
             ("文件备用 · 复制下载提示词",lambda:self.receiver.arm(True)),
+            ("上次归档结果",self.receiver.show_result),
             None, ("粘贴 Markdown    Ctrl + Shift + V",lambda:self.import_note(paste=True)),
             ("预览并导入 Markdown    Ctrl + I", self.import_note),
             None, ("Codex 手动技能", [
@@ -846,7 +855,19 @@ class Window(QMainWindow):
                    ("关闭阅读历史" if self.prefs.get("history",True) else "开启阅读历史",self.history),
                    ("清空阅读历史",self.forget)]
         actions.append(("阅读设置",reading))
+        actions.append(("关于 AI Records",self.about))
         popup(self.settings,actions)
+
+    def about(self):
+        profile = self.shelf
+        capabilities = "全文索引" if profile.fts else "普通检索"
+        tell(self,"关于 AI Records",
+             "AI Records · Windows 桌面版 V1.6.6\n文件版本 1.6.6.0\n"
+             "随包 Codex 手动组件协议 V1.5.0\n\n"
+             f"当前资料库　{profile.root}\n"
+             f"检索方式　{capabilities}　·　需核对 {len(profile.errors)} 项\n"
+             "「归档 → 查看调用条件与保存位置」可检查本机安装。"
+             "能否访问对话取决于当前 Codex 会话。")
 
     def library_menu(self):
         switch = ("切换资料库    Ctrl + O", self.choose)
@@ -918,6 +939,9 @@ class Window(QMainWindow):
         self.notice("已清空阅读历史")
 
     def choose(self):
+        if getattr(self,"practice",False):
+            self.notice("独立练习模式仅使用练习资料库。")
+            return
         path = QFileDialog.getExistingDirectory(self,"打开 Markdown 资料库", "",
                 QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks)
         if path:
@@ -943,9 +967,9 @@ class Window(QMainWindow):
         pending = self.pending_counts()
         message = ["示例资料库" if self.demo else str(s.root),
                    "示例只读" if self.demo else "自动刷新    ·    "+("本地索引缓存" if s.cache_enabled else "内存索引"), "",
-                   f"{len(s.groups)} 个主题，{len(s.docs)} 份 Markdown，{len(self.tag_counts)} 个标签",
+                   f"{len({s.view.owner(k) for k in s.groups})} 个主题，{len(s.docs)} 份 Markdown，{len(self.tag_counts)} 个标签",
                    f"{len(s.search(mode='多版本'))} 个多版本主题",
-                   f"各主题最新版中，{pending['部分可核对']} 个有对话缺口，{pending['待验证']} 个包含待验证事项",
+                   f"各主题最新版中，{pending['部分可核对']} 个有对话缺口，{pending['未核对']} 个未核对，{pending['待验证']} 个包含待验证事项",
                    "", f"需核对 {len(s.errors)} 项" if s.errors else "本次扫描未发现异常", *s.errors[:25]]
         if len(s.errors)>25:
             message.append("仅列出前 25 项")
@@ -956,13 +980,16 @@ class Window(QMainWindow):
             old = self.pane.doc
             errors = self.shelf.errors
             follow = bool(old and old.topic_id in self.shelf.groups and self.pane.is_latest())
+            previous_view = self.shelf.view
             chain = self.shelf.groups.get(old.topic_id) if old else None
             broken = bool(old and old.topic_id in self.shelf.broken)
             n, removed = self.shelf.refresh(force, automatic=automatic)
-            if automatic and not n and not removed and errors == self.shelf.errors:
+            relationships_changed = previous_view._snapshot != self.shelf.view._snapshot
+            if automatic and not n and not removed and not relationships_changed and errors == self.shelf.errors:
                 return
             self.update_folders()
-            retain = bool(automatic and old and chain == self.shelf.groups.get(old.topic_id)
+            retain = bool(automatic and old and not relationships_changed
+                          and chain == self.shelf.groups.get(old.topic_id)
                           and broken == (old.topic_id in self.shelf.broken))
             self.list_notes(keep=True,follow_latest=follow,retain_view=retain,automatic=automatic)
             if old and old.record_id not in self.shelf.docs:
@@ -986,12 +1013,12 @@ class Window(QMainWindow):
             event.acceptProposedAction()
             QTimer.singleShot(0, self, lambda:self.import_note(path))
 
-    def import_note(self, path=None, paste=False, *, raw=None, join=""):
+    def import_note(self, path=None, paste=False, *, raw=None, join="", target=None):
         if self.demo:
             return
         shelf = self.shelf
         self.receiver.stop()
-        dialog = Importer(self)
+        dialog = Importer(self, target=target) if target else Importer(self)
         if raw is not None:
             dialog.populate(raw)
         elif path:
@@ -1014,9 +1041,14 @@ class Window(QMainWindow):
                 self.receiver.saved(dialog.saved,"已打开" if dialog.copies else "已归档")
                 self.notice(("已打开   " if dialog.copies else "已保存   ")+str(dialog.saved.path))
             except (*FAILURES, KeyError):
+                self.receiver.report("需要核对","请刷新资料库并核对原件。")
                 tell(self,"请核对资料库","未能刷新索引，请核对文件。\n"+str(dialog.saved.path))
-        elif dialog.reindexed:
-            self.refresh()
+        else:
+            if dialog.reindexed:
+                self.refresh()
+                self.receiver.report("需要核对","未确认导入结果，请核对原件后再试。")
+            else:
+                self.receiver.report("未保存","已取消导入。")
         dialog.deleteLater()
 
     def new_note(self):
@@ -1110,12 +1142,12 @@ class Window(QMainWindow):
             return
         projects = self.projects()
         ids = projects.get(name,[])
-        if adding is not None and (name not in projects or adding == (doc.topic_id in ids)):
+        if adding is not None and (name not in projects or adding == self.shelf.view.contains(ids,doc.topic_id)):
             self.list_notes(keep=True)
             self.notice("专题成员已变化，已刷新列表。")
             return
-        adding = doc.topic_id not in ids
-        projects[name] = organize.membership(ids,[doc.topic_id],adding)
+        adding = not self.shelf.view.contains(ids,doc.topic_id)
+        projects[name] = organize.grouped_membership(self.shelf.view,ids,[doc.topic_id],adding)
         self.prefs.set("projects",projects)
         self.list_notes(keep=True)
         self.notice(("已加入专题「" if adding else "已移出专题「")+name+"」")
@@ -1165,19 +1197,19 @@ class Window(QMainWindow):
     def backup(self):
         if self.demo:
             return
-        path,_ = QFileDialog.getSaveFileName(self,"备份到库外新文件，仅含 Markdown","知识库备份.zip","ZIP (*.zip)",
+        path,_ = QFileDialog.getSaveFileName(self,"备份正文、历史和合并关系，不含附件、回收站、收藏及专题","知识库备份.zip","ZIP (*.zip)",
                                              options=QFileDialog.DontConfirmOverwrite)
         if path:
             try:
                 n = exports.backup(self.shelf,Path(path))
-                self.notice(f"已备份 {n} 份 Markdown，保留相对路径，不含附件和设置。")
+                self.notice(f"已备份 {n} 份 Markdown 及合并关系，不含附件、回收站、收藏及专题。")
             except FAILURES as exc:
                 tell(self,"备份未完成",str(exc) or "请刷新后重试。")
             self.update_folders()
             self.list_notes(True)
 
     def closeEvent(self, event):
-        self.receiver.stop()
+        self.receiver.stop(reset=True)
         self.watch.stop()
         self.timer.stop()
         self.pane.remember()

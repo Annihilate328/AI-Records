@@ -35,8 +35,11 @@ class Home(QScrollArea):
 
     def entry(self, doc, resume=False):
         w = self.win
+        from desk.conversation import marker
+        text = marker(w.shelf.view, doc)
+        title = w.shelf.view.title(doc)
         button = btn("", lambda: w.locate(doc), "homeTile" if resume else "homeRow")
-        button.setAccessibleName(("继续阅读  " if resume else "") + f"{doc.title}  V{doc.version}")
+        button.setAccessibleName(("继续阅读  " if resume else "") + f"{title}  {text}")
         button.setToolTip(escape(doc.title))
         button.setMinimumHeight(52 if resume else 44)
         button.setMaximumHeight(76 if resume else 68)
@@ -51,13 +54,13 @@ class Home(QScrollArea):
         glyph.setAlignment(Qt.AlignCenter)
         row.addWidget(glyph)
         if resume:
-            row.addWidget(ElidedLabel(doc.title, "homeTitle"), 1)
-            row.addWidget(label(f"V{doc.version}", "meta"))
+            row.addWidget(ElidedLabel(title, "homeTitle"), 1)
+            row.addWidget(label(text, "meta"))
             row.addWidget(label("继续阅读  →", "homeCount"))
         else:
             body, lines = box(name="homeText", space=1)
-            lines.addWidget(ElidedLabel(doc.title, "homeTitle"))
-            detail = f"{doc.kind}   ·   V{doc.version}     {w.shelf.summary(doc) or doc.path.name}"
+            lines.addWidget(ElidedLabel(title, "homeTitle"))
+            detail = f"{doc.kind}   ·   {text}     {w.shelf.summary(doc) or doc.path.name}"
             lines.addWidget(ElidedLabel(detail, "meta"))
             row.addWidget(body, 1, Qt.AlignVCenter)
             row.addWidget(label(doc.date.strftime("%Y.%m.%d"), "meta"))
@@ -116,10 +119,10 @@ class Home(QScrollArea):
         if s.groups:
             row.addSpacing(12)
             starred = set(w.prefs.get("starred", [])) & s.groups.keys()
-            counts = (("主题", len(s.groups), w.filter),
+            counts = (("主题", len({s.view.owner(k) for k in s.groups}), w.filter),
                       ("文件", len(s.docs), w.health),
-                      ("收藏", len(starred), lambda: w.filter("收藏")),
-                      ("多版本", sum(len(c)>1 for c in s.groups.values()), lambda: w.filter("多版本")))
+                      ("收藏", len({s.view.owner(k) for k in starred}), lambda: w.filter("收藏")),
+                      ("多版本", len(s.search(mode="多版本")), lambda: w.filter("多版本")))
             for name, count, slot in counts:
                 row.addWidget(btn(f"{count:,} {name}", slot, "flat"))
         row.addStretch()
@@ -132,7 +135,7 @@ class Home(QScrollArea):
         row.addWidget(self.start_mode)
         self.main.addWidget(head)
 
-        self.updates = nlargest(6, (chain[-1] for chain in s.groups.values()),
+        self.updates = nlargest(6, (s.view.latest(k) for k in s.groups if s.view.owner(k)==k),
                                 key=lambda d: (d.date, d.record_id))
         if not self.updates:
             self.empty()

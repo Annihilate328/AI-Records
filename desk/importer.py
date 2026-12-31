@@ -5,10 +5,10 @@ import sqlite3
 
 from PySide6.QtCore import Qt, QTimer, QSignalBlocker
 from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFileDialog, QPlainTextEdit,
-                               QPushButton, QSizePolicy, QSplitter, QVBoxLayout)
+                               QPushButton, QSizePolicy, QSplitter, QVBoxLayout, QLineEdit, QListWidget)
 
 from check_context import Refused
-from desk import portable, transfer
+from desk import portable, transfer, merging
 from desk.editor import tell
 from desk.shelf import Stale
 from desk.formatting import Markdown, record_html
@@ -29,9 +29,74 @@ def dropped_file(mime):
             return path
 
 
+class TargetPicker(QDialog):
+    """Only an explicit selection can join an unrelated title to an existing series."""
+    def __init__(self, owner):
+        super().__init__(owner)
+        from library import normalize
+        self.setWindowTitle("选择已有记录")
+        self.resize(620,440)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20,20,20,20)
+        layout.setSpacing(12)
+        layout.addWidget(label("选择要继续归档的主记录","heading"))
+        help_text = label("原主题标题保持不变，导入标题用作版本说明。仅列出版本正常的标准外部记录。绑定原 ChatGPT 链接的资料请用 Codex 更新。","meta")
+        help_text.setWordWrap(True)
+        layout.addWidget(help_text)
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("搜索标题、平台或最新记录编号")
+        layout.addWidget(self.search)
+        self.results = QListWidget()
+        layout.addWidget(self.results,1)
+        bar,row = box(True,space=8)
+        self.count = label("","meta")
+        row.addWidget(self.count,1)
+        row.addWidget(btn("取消",self.reject))
+        self.choose = btn("选用此记录",self.accept,"mainAction")
+        row.addWidget(self.choose)
+        layout.addWidget(bar)
+        shelf = owner.shelf
+        view = shelf.view
+        self.candidates = sorted((chain[-1] for chain in shelf.groups.values()
+                                  if portable.eligible(shelf,chain[-1],view)),
+                                 key=lambda d:d.date,reverse=True)
+        for doc in self.candidates:
+            self.results.addItem(f"{doc.title}   ·   V{view.number(view.latest(doc.topic_id))}   ·   {doc.source or '来源未知'}   ·   {doc.record_id[:8]}")
+            item = self.results.item(self.results.count()-1)
+            item.setToolTip(escape(item.text()))
+        def filter_items(text):
+            words = normalize(text).split()
+            self.results.setCurrentRow(-1)
+            count = 0
+            for i,doc in enumerate(self.candidates):
+                item = self.results.item(i)
+                fields = normalize(doc.title+" "+doc.source+" "+doc.record_id)
+                shown = all(term in fields for term in words)
+                item.setHidden(not shown)
+                count += shown
+            self.count.setText(f"{count} 条可选" if count else "没有匹配的主记录")
+            self.choose.setEnabled(False)
+        self.search.textChanged.connect(filter_items)
+        self.results.currentRowChanged.connect(lambda i:self.choose.setEnabled(i>=0))
+        self.results.itemDoubleClicked.connect(lambda _:self.accept())
+        for b in self.findChildren(QPushButton):
+            b.setAutoDefault(False)
+        filter_items("")
+        self.search.setFocus()
+
+    def selected(self):
+        i = self.results.currentRow()
+        if i >= 0 and not self.results.item(i).isHidden():
+            return self.candidates[i]
+
+
 class Importer(QDialog):
-    def __init__(self, win):
+    def __init__(self, win, *, target=None):
         super().__init__(win)
+        self.win = win
+        self.initial_target = target
+        self.explicit = None
+        self.target_stamps = {}
         self.shelf = win.shelf
         self.dark = win.dark
         self.saved = None
@@ -88,7 +153,8 @@ class Importer(QDialog):
         footer, row = box(True, space=10)
         self.decision,choices=box(True,"bar",(8,8,8,8),10)
         main.insertWidget(2,self.decision)
-        choices.addWidget(label("发现同名资料","category"))
+        self.decision_title = label("发现同名资料","category")
+        choices.addWidget(self.decision_title)
         self.relation = QComboBox()
         self.relation.setPlaceholderText("请选择保存方式…")
         self.relation.setMinimumWidth(220)
@@ -104,6 +170,8 @@ class Importer(QDialog):
         self.info = label("", "meta")
         self.info.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
         row.addWidget(self.info, 1)
+        self.pick_button=btn("选择已有记录…",self.pick_target)
+        row.addWidget(self.pick_button)
         row.addWidget(btn("取消", self.reject))
         self.confirm = btn("确认导入", self.save, "mainAction")
         row.addWidget(self.confirm)
@@ -121,6 +189,23 @@ class Importer(QDialog):
         self.raw_frame.setVisible(self.raw_frame.isHidden())
         self.raw_toggle.setText("查看原文" if self.raw_frame.isHidden() else "收起原文")
 
+    def pick_target(self):
+        if not self.draft or not self.draft.structured or self.timer.isActive() or self.copies:
+            return
+        try:
+            picker = TargetPicker(self)
+            if picker.exec() and (doc:=picker.selected()):
+                self.bind_target(doc)
+            picker.deleteLater()
+        except (*ERRORS, Stale):
+            tell(self,"请核对资料库","无法选择已有记录，请关闭预览、刷新后重试。")
+
+    def bind_target(self,doc):
+        self.explicit = doc
+        self.target_stamps.clear()
+        self.parent_choice = (doc.record_id,doc.digest)
+        self.render()
+
     def diff(self):
         import difflib
         doc=self.relation.currentData()
@@ -130,7 +215,8 @@ class Importer(QDialog):
             tell(self,"选择对比版本","请先选择要续存的记录。")
             return
         try:
-            old=self.shelf.current(doc)
+            view = self.shelf.view
+            old=self.shelf.current(view.latest(doc.topic_id))
         except (*ERRORS,Stale):
             tell(self,"版本变化","请关闭预览，刷新后重试。")
             return
@@ -144,7 +230,7 @@ class Importer(QDialog):
         if max(len(old.body),len(self.draft.body))>80000:
             text.setPlainText("长文分段显示，先是原文，再是新内容。\n\n"+old.body+"\n\n──── 新内容 ────\n"+self.draft.body)
         else:
-            lines=difflib.unified_diff(old.body.splitlines(),self.draft.body.splitlines(),fromfile=f"V{old.version}",tofile="本次导入",lineterm="")
+            lines=difflib.unified_diff(old.body.splitlines(),self.draft.body.splitlines(),fromfile=f"V{view.number(old)}",tofile="本次导入",lineterm="")
             text.setPlainText("\n".join(lines) or "正文一致，请核对标签和来源。")
         layout.addWidget(btn("返回预览",dialog.accept))
         dialog.exec()
@@ -189,21 +275,41 @@ class Importer(QDialog):
         if self.raw.toPlainText().strip() and not tell(self, "替换原文", "用新内容替换当前原文？", True):
             return
         self.fallback = fallback
+        self.explicit = None
+        self.target_stamps.clear()
         self.parent_choice = None
         self.raw.setPlainText(text)
-        self.render()
+        if self.initial_target is not None:
+            target,self.initial_target = self.initial_target,None
+            self.bind_target(target)
+        else:
+            self.render()
         if self.draft and not self.raw_frame.isHidden():
             self.toggle_raw()
 
     def modified(self):
         self.confirm.setEnabled(False)
+        self.pick_button.setEnabled(False)
         self.timer.start(230)
 
     def choose_relation(self, *_):
         d = self.relation.currentData()
         self.parent_choice = (d.record_id, d.digest) if d else None
+        self.describe_target()
         self.action()
         self.confirm.setEnabled(bool(self.draft) and self.relation.currentIndex()>=0 and not self.timer.isActive())
+
+    def describe_target(self):
+        doc = self.relation.currentData()
+        if not self.draft:
+            return
+        if doc:
+            detail = "主标题将保留。请确认新内容是完整新版，历史原件会保留。"
+            if doc.source != self.draft.source:
+                detail = f"来源变化（{doc.source or '未知'} → {self.draft.source or '未知'}），请核实目标与完整内容。"
+            self.state.setText(f"继续归档至《{doc.title}》 · {doc.record_id[:8]}\n{detail}")
+        else:
+            self.state.setText(self.default_status)
 
     def action(self, *_):
         self.confirm.setText("请先选择保存方式" if self.relation.count() and self.relation.currentIndex()<0 else
@@ -218,6 +324,7 @@ class Importer(QDialog):
         with QSignalBlocker(self.relation):
             self.relation.clear()
         self.decision.hide()
+        self.pick_button.hide()
         self.action()
         self.info.setText("确认前不会写入文件")
         text = self.raw.toPlainText()
@@ -232,27 +339,55 @@ class Importer(QDialog):
                 d, action = transfer.parse_packet(packet)
             else:
                 d = portable.parse(text, self.fallback)
-            self.copies, parents = portable.duplicates(self.shelf, d)
+            selected = self.explicit
+            if not selected and self.parent_choice:
+                previous = self.shelf.docs.get(self.parent_choice[0])
+                if previous and previous.digest==self.parent_choice[1] and previous.title==d.title:
+                    selected = previous
+            self.copies, parents = portable.duplicates(self.shelf,d,target=selected)
             if self.copies:
                 status = "这份内容已在资料库中。可以直接打开，无需重复保存。"
+                if self.explicit and self.shelf.view.owner(self.copies[0].topic_id)!=self.explicit.topic_id:
+                    status = "此内容已存在于其他主题。未写入所选主题，打开原记录核对。"
             else:
+                if d.structured and merging.PROTECTED.match(d.source.strip()):
+                    raise ValueError("副本含原 ChatGPT 链接。请在文件头把 source 改成平台名称，原链接主题请在 Codex 中更新。")
                 status = "标准记录  ·  "+d.kind+"  ·  外部导入，原对话未核验。" if d.structured else ""
                 status += d.notice
+                if d.structured:
+                    self.pick_button.show()
+                    self.pick_button.setEnabled(True)
+                if self.explicit:
+                    if not d.structured:
+                        raise ValueError("继续归档需要标准记录。请恢复有效格式或取消导入。")
+                    parents = [portable.check_target(self.shelf,self.explicit,
+                                                       self.target_stamps.get(self.explicit.record_id))]
+                hints = portable.hint_matches(self.shelf,d)
                 if parents:
+                    view = self.shelf.view
+                    self.decision_title.setText("已选目标" if self.explicit else "可能是同一讨论" if hints else "发现同名资料")
                     with QSignalBlocker(self.relation):
                         self.relation.addItem("另存为独立主题", None)
                         self.relation.setCurrentIndex(-1)
                         for p in parents:
-                            self.relation.addItem(f"保存新版本   V{p.version} → V{p.version+1}   ·   {p.record_id[:8]}", p)
+                            stamp = portable.target_stamp(self.shelf,p,view)
+                            self.target_stamps.setdefault(p.record_id,stamp)
+                            n = view.number(view.latest(p.topic_id))
+                            caption = f"V{n} → V{n+1}   ·   {p.record_id[:8]}   ·   {p.title}"
+                            self.relation.addItem(caption,p)
+                            self.relation.setItemData(self.relation.count()-1,escape(caption),Qt.ToolTipRole)
                             if self.parent_choice == (p.record_id, p.digest):
                                 self.relation.setCurrentIndex(self.relation.count()-1)
-                    self.continue_button.setVisible(len(parents)==1)
+                    self.continue_button.setVisible(len(parents)==1 and not self.explicit)
                     self.decision.show()
+                    if hints:
+                        status = "对话标记仅供参考，请核对来源、目标和差异。"
                     status += "  续存保留历史，另存会创建独立主题。"
                 if self.parent_choice and self.relation.currentData() is None:
                     status += "  原关联已失效，请确认是否另存为独立主题。"
                     self.parent_choice = None
             self.state.setText(status)
+            self.default_status = status
             meta = "   ·   ".join([x for x in [d.source, d.date, *["#"+tag for tag in d.tags]] if x])
             self.info.setText("无需改动已有文件" if self.copies else meta or ("按月份归档" if d.structured else "保存到根目录"))
             md = Markdown(self.shelf.root, self.shelf.root, self.dark, allow_files=False)
@@ -264,18 +399,23 @@ class Importer(QDialog):
             except ValueError:
                 self.preview.setPlainText(d.title+"\n\n"+d.body)
             self.draft = d
+            self.describe_target()
             self.action()
             self.confirm.setEnabled(not parents or bool(self.copies) or self.relation.currentIndex()>=0)
-        except ERRORS as exc:
+        except (*ERRORS,Stale) as exc:
             if self.raw_frame.isHidden():
                 self.toggle_raw()
-            self.state.setText(str(exc) or "请检查文档格式。")
+            self.state.setText(str(exc) or "请核对文件和版本，关闭预览并刷新资料库。")
             self.preview.setPlainText("请修改左侧的内容后再导入。")
 
     def save(self):
         if self.timer.isActive() or not self.draft or not self.confirm.isEnabled():
             return
         try:
+            if self.win.demo or self.win.shelf is not self.shelf:
+                tell(self,"已停止导入","资料库已切换，请重新预览。")
+                self.reject()
+                return
             self.reindexed = True
             if self.copies:
                 self.shelf.refresh()
@@ -283,7 +423,9 @@ class Importer(QDialog):
                     raise Stale
                 self.saved = self.shelf.current(self.copies[0])
             else:
-                self.saved = portable.save(self.shelf, self.draft, self.relation.currentData())
+                target = self.relation.currentData()
+                self.saved = portable.save(self.shelf, self.draft, target,
+                                           expected=self.target_stamps.get(target.record_id) if target else None)
         except (*ERRORS, Stale) as exc:
             self.render()
             tell(self, "请核对导入结果", str(exc) or "文件已变化，请刷新后重试。")

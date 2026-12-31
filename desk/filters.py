@@ -8,7 +8,7 @@ from desk.pane import combo, popup
 from desk.widgets import box, btn, clear_layout, label
 
 KINDS = ("教程", "讨论", "混合", "笔记")
-FACETS = (*KINDS, "外部导入", "待验证", "部分可核对", "多版本")
+FACETS = (*KINDS, "外部导入", "待验证", "部分可核对", "未核对", "多版本")
 
 
 def caption(key):
@@ -64,7 +64,7 @@ class Refinements(QFrame):
         body, col = box(margins=(22, 18, 22, 18), space=14)
         self.scroll.setWidget(body)
         layout.addWidget(self.scroll, 1)
-        hint = label("类型可多选，符合其中一种即可。其他条件需同时满足。", "meta")
+        hint = label("类型可多选，符合其中一种即可。核对状态单选，其他条件需同时满足。", "meta")
         hint.setWordWrap(True)
         col.addWidget(hint)
 
@@ -82,9 +82,11 @@ class Refinements(QFrame):
 
         group("类型", KINDS).addStretch()
         group("来源", ("外部导入",)).addStretch()
-        group("状态", ("待验证", "部分可核对")).addStretch()
+        group("状态", ("待验证",)).addStretch()
+        group("核对", ("部分可核对", "未核对")).addStretch()
         self.buttons["待验证"].setToolTip("包含待验证事项或未勾选的任务")
-        self.buttons["部分可核对"].setToolTip("原对话有内容缺失，只能部分核对")
+        self.buttons["部分可核对"].setToolTip("已报告可见内容有缺口，或只能核对部分对话")
+        self.buttons["未核对"].setToolTip("外部记录未独立核对原文，未标记明确缺口。旧记录根据原有标记显示。")
         versions = group("版本", ("多版本",))
         self.latest = QCheckBox("只查最新版")
         self.latest.setToolTip("默认也查历史版本。同一条结果的所有条件均需在同一个版本中满足。")

@@ -87,9 +87,14 @@ def lock(stack, root, rows):
         stack.enter_context(files11._exclusive(parent/f".desk-{topic}.lock"))
 
 
-def validate(root, rows):
+def validate(root, rows, *, recycling=False):
     disk = Shelf(root)
     try:
+        if recycling:
+            if disk.view.issues:
+                raise Refused("请先核对合并清单，未移入回收站。")
+            if any(disk.view.linked(r["topic"]) for r in rows):
+                raise Refused("选中的资料包含已合并或关联的主题，请先撤销对应关系。")
         for topic in {r["topic"] for r in rows}:
             expected = sorted((r["version"], root/r["path"], r["digest"]) for r in rows if r["topic"] == topic)
             actual = [(d.version, d.path, d.digest) for d in disk.groups.get(topic, [])]
@@ -109,8 +114,10 @@ def recycle(root, docs):
     if len(payload) > 8_000_000:
         raise ValueError("请分批移入回收站")
     with ExitStack() as stack:
+        files11._folder(root, root)
+        stack.enter_context(exclusive(root, "ar-merges"))
         lock(stack, root, rows)
-        validate(root, rows)
+        validate(root, rows, recycling=True)
         folder = location(root, True)/uuid4().hex
         folder.mkdir()
         with (folder/META).open("xb") as stream:

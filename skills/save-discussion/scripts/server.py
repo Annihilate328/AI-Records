@@ -36,7 +36,7 @@ ENTRY_HELP = (
 # Pin the selectable instructions and manual-only policy to this release.
 # Only the two package-relative files can be looked up, never a caller-supplied path.
 ENTRY_HASHES = {
-    "save-discussion": ("0b87d8c1a0e46edb011a33d3a1150367a5215b8a2376dfe0a541a608942372d8",
+    "save-discussion": ("3bd9a35fa50cfb3d2b0835a5871e0cac46266897495c41eb94bfd2399f4a7e8a",
                         "3985bfdf4d92d6ba7b38e3cd3364206a1cfe9a7322a9e4ee5a7fc39dc5dda910"),
     "find-discussion": ("175c2d0e085775fcb14fa40ea564ad3ea9ee6e5a5b1527a51a31b52d7caa3497",
                         "e109f4eb6cd91154c2661868f009a847f3b13cf19221b269b041d186f9d6c967"),

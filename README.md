@@ -9,17 +9,28 @@
 
 <p align="center">在原对话里让 AI 整理，复制一次结果，保存到自己的电脑。<br>以后可以离线搜索、对比版本，也可以用其他编辑器打开原件。</p>
 
-<p align="center"><strong><a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5-r1/AI-Records-Setup-v1.6.5-r1-Windows-x64.exe">下载 Windows 安装器</a></strong>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5-r1/AI-Records-Desktop-v1.6.5-r1-Windows-x64.exe">免安装版</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/tag/v1.6.5-r1">发行说明与校验值</a></p>
+<p align="center"><strong>Windows x64 · V1.6.6 · 文件版本 1.6.6.0</strong></p>
 
-<p align="center">Windows x64 · V1.6.5 修订版 r1 · 文件版本 1.6.5.1 · 桌面版无需 Python 或 Codex</p>
+<p align="center"><a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-Setup-v1.6.6-Windows-x64.exe"><strong>下载 Windows 安装版</strong></a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-Desktop-v1.6.6-Windows-x64.exe">免安装版</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-v1.6.6-Windows-x64.zip">完整离线包</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-Manual-v1.6.6-zh-CN.pdf">中文手册 PDF</a></p>
 
-<p align="center"><a href="docs/manual/README.md"><strong>详细操作手册</strong></a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5-r1/AI-Records-Manual-v1.6.5-r1-zh-CN.pdf">下载离线 PDF</a>　·　<a href="docs/manual/practice.md">用示例练习归档与恢复</a>　·　<a href="docs/manual/reference.md">快捷键与故障排查</a></p>
+<p align="center"><a href="docs/manual/README.md">分章手册</a>　·　<a href="docs/releases/v1.6.6/README.md">本版变化</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/tag/v1.6.6">GitHub Release</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-v1.6.6-source.zip">源码包</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/SHA256SUMS.txt">SHA-256 校验值</a></p>
 
-![在「生活技巧」专题筛选教程和有历史版本的资料](docs/releases/v1.6.5/filters.png)
+**第一次使用**　下载上方安装版，选好程序目录，再为 Markdown 单独选一个资料库。日常归档不需要安装 Python 或 Codex。
 
-[第一次归档](#第一次归档) · [搜索与筛选](#搜索与筛选) · [查找与续存](#查找与续存) · [专题与资料整理](#专题与资料整理) · [删除与恢复](#删除与恢复) · [手动导入](#手动导入) · [Codex 技能](#codex-技能) · [备份与迁移](#备份与迁移)
+**旧版升级**　先备份资料库并退出旧版，用安装器选择原目录。装过 Codex 技能的用户，请一并更新[配套组件](docs/codex.md)，再用技能处理已合并的主题。
 
-> **这次修订**　「资料库」保留五个常用入口，刷新和索引维护收进「更多操作」。程序内置时区数据。从原版升级，请退出旧版，运行上方的修订版安装器，选择「升级或修复」。[查看修订说明](docs/releases/v1.6.5-r1/README.md)
+**先试合并和续存**　[下载独立练习版](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-Practice-v1.6.6.exe)，保留文件名 `AI-Records-Practice-v1.6.6.exe`，在可写文件夹中打开。它会在旁边创建「练习空间」，内含两条虚构记录，设置和资料与正式版分开。[跟着示例练习](docs/manual/install.md#独立练习入口)
+
+![通勤阅读计划续存到 V2，右侧可继续归档或继续讨论](docs/releases/v1.6.6/continue.png)
+
+| 你想做什么 | 从这里开始 |
+| --- | --- |
+| 第一次保存 ChatGPT 或其他 AI 的回答 | [复制归档提示词](#第一次归档)，发送后复制完整回复代码块 |
+| 同一对话有新进展，标题可能变了 | 打开原记录，点 [继续归档](#查找与续存) |
+| 已经存成两条记录 | 在主记录上右键，选 [合并记录](#合并已经分开的记录) |
+| 换个 AI 接着聊 | [继续讨论](#带着记录继续讨论)，带上所选版本的实际内容 |
+| 找回资料、整理或恢复 | [搜索与筛选](#搜索与筛选) · [专题](#专题与资料整理) · [删除与恢复](#删除与恢复) · [备份](#备份与迁移) |
+| 已有文件或使用本机 Codex | [手动导入](#手动导入) · [Codex 技能](#codex-技能) |
 
 ## 第一次归档
 
@@ -39,7 +50,7 @@
 
 核对内容后，点**代码块右上角的复制按钮**，保留从 `AR:IMPORT` 到 `AR:END` 的完整内容。无需再粘贴。回到 AI Records 查看保存结果，如果出现预览，确认保存方式即可。
 
-**怎么确认保存成功？** 阅读页会显示刚保存的记录。点「打开所在位置」可以看到按月份存放的 `.md` 文件。AI 回复中的分类会成为标签。
+**怎么确认保存成功？** 阅读页会显示刚保存的记录。错过提示时，点「归档 → 上次归档结果」。回执在本次打开的库中有效，切库或退出后清除。点「打开所在位置」可以看到按月份存放的 `.md` 文件。AI 回复中的分类会成为标签。
 
 <details>
 <summary>查看首次选库、等待接收和保存成功的界面</summary>
@@ -51,6 +62,8 @@
 </details>
 
 ## 搜索与筛选
+
+空格分开查多个词，双引号查连续短语。例如 `“3 个要点”` 不会把列表编号和另一段的「个要点」拼成匹配。筛选「未核对」可找未独立核验的外部资料。「对话有缺口」只筛有明确缺口标记的版本。
 
 **在某个专题里找资料**　先点侧栏的专题，再按 `Ctrl + K` 搜索。点搜索框旁的「筛选」打开右侧面板，条件一选中，列表就会更新。选中记录或点「查看结果」即可回到阅读页。
 
@@ -71,7 +84,15 @@
 
 按 `Ctrl + K`，输入还记得的几个词，例如 `咖啡 水温`。关键词和筛选条件需要在同一版本命中。每个主题只显示一次，打开结果后可切换版本查看差异。
 
-继续聊完后，再按上面的步骤归档一次。假设上次记录的是 92°C，这次调整到了 90°C，可以这样处理。
+**原对话有新内容时，从旧记录发起。**
+
+1. 打开原记录，点击「继续归档」。确认顶部显示的续存目标，切回正确的 AI 对话，粘贴并发送。
+2. 阅读 AI 的整理结果。完整新版应保留仍适用的旧结论。确认后复制整个代码块。AR 按本机所选目标续存，原主标题保持不变，新标题作为版本说明。
+3. 回到 AR，看版本号和回执。在「版本对比」检查新旧变化。原件在等待期间变化时，需要重新核对目标。
+
+只拿到一份异名 Markdown？按 `Ctrl + I` 预览，点「选择已有记录…」，搜索并选用原记录，查看差异后点「保存新版本」。指定原链接抓取的 ChatGPT 记录继续使用原链接更新。
+
+普通归档可以借助旧回复里的匿名标记提示历史候选。它不能证明云端对话身份，需手动确认。若无历史提示，主动从原记录发起更可靠。
 
 | 这次的内容 | 选择 | 保存结果 |
 | --- | --- | --- |
@@ -87,6 +108,27 @@
 ![对照已有记录，选择续存或另存](docs/releases/v1.6.2/choice.png)
 
 </details>
+
+## 合并已经分开的记录
+
+打开要保留主标题的记录，右键「合并记录…」。勾选其它标准外部归档，核对筛选外的选中项、顺序和最终预览。
+
+| 第二条记录的性质 | 选择 | 结果 |
+| --- | --- | --- |
+| 可以独立替代旧结论的完整方案 | 完整新版 | 同一个主题中显示连续版本 |
+| 某天的进度、训练日志或补充 | 阶段记录 | 同一行可切换查看，主结论保持原样 |
+| 有关联但应独立查找的讨论 | 仅关联 | 两条都保留在列表，可在管理窗口跳转 |
+| 想手动整理为一篇新稿 | 整理为新记录 | 合成可编辑草稿，另行确认导入 |
+
+![合并预览中选择阶段记录](docs/releases/v1.6.6/merge.png)
+
+前三种可在「管理合并…」中勾选并撤销。桌面把关系存到库内 `.ar-merges/relations.json`，不改原文件。合并后的显示编号可以变化。Codex 和旧版仍按原件的物理版本查找。回收前先解除关系。汇编稿独立保存，取消关系不会删除它。
+
+## 带着记录继续讨论
+
+切到要带走的版本，点「继续讨论 → 复制 AI 继续讨论提示词」。粘贴到 ChatGPT 或其他 AI，检查敏感内容后再发送。提示词含这一版的正文、标题、版本和核对提醒，不带本机文件头。程序不会替你发送。过长时可只复制一个章节。
+
+有标准 ChatGPT 原链接时还能选「打开原 ChatGPT 对话」。仅有平台名称的记录没有原链接。本机 Codex 用户可选专用指令，需先安装手动技能。
 
 ## 专题与资料整理
 
@@ -172,9 +214,9 @@
 
 ## 备份与迁移
 
-文件版本 1.6.5.1 精简了左下角「资料库」菜单。切换资料库、打开所在文件夹、备份和概览都在第一层。复制路径、刷新和索引维护放在「更多操作」中。桌面版内置时区数据，无需单独安装。
+切换资料库、打开所在文件夹、备份和概览都在第一层。复制路径、刷新和索引维护放在「更多操作」中。桌面版内置时区数据，无需单独安装。
 
-- **日常备份**　打开左下角「资料库 → 备份 Markdown 到 ZIP」。这份备份不含回收站。
+- **日常备份**　打开左下角「资料库 → 备份 Markdown 到 ZIP」。备份覆盖已识别的 Markdown、历史版本和已验证的合并及解除关联信息。不含回收站、独立附件、收藏、专题及本机偏好。
 - **换电脑或换硬盘**　退出程序，复制整个资料库，包括附件和隐藏目录。回收站位于库内的 `.ar-trash`。重新打开程序，按 `Ctrl + O` 选择新目录。
 - **隐私**　只有主动开启接收后，程序才会在 15 分钟内检查新复制的文本。普通文本不会保存或上传。接收成功、切库、关闭程序或手动停止都会结束接收。发送给 AI 的内容由对应服务处理。
 - **本机数据**　Markdown、回收站、备份和搜索缓存均为明文。索引与偏好位于 `%LOCALAPPDATA%\AIRecordsDesk`，可在左下角「资料库 → 更多操作」关闭并清除当前库的索引缓存。
@@ -182,16 +224,16 @@
 <details>
 <summary>安装位置、离线包、校验、升级与卸载</summary>
 
-从原版升级后，窗口仍显示 V1.6.5。打开主程序的「属性 → 详细信息」，文件版本应为 1.6.5.1。请使用配套安装器，避免直接替换安装目录中的单个 EXE。
+在右上角「… → 关于 AI Records」核对 V1.6.6 和文件版本 1.6.6.0。请使用配套安装器，避免直接替换安装目录中的单个 EXE。
 
 安装器只为当前用户安装。默认程序目录为 `%LOCALAPPDATA%\Programs\AI Records`，可改到其他本机固定磁盘。升级前先备份资料库、退出旧版，选择原安装位置。
 
-需要手册和示例时，下载 [Windows 完整 ZIP](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5-r1/AI-Records-v1.6.5-r1-Windows-x64.zip)，全部解压后运行安装器或 `AI知识库.exe`。完整包根目录附有离线 PDF，分册入口在 `docs/manual/README.md`。GitHub 自动生成的 Source code 供自行构建。
+需要手册和示例时，选择同版 Windows 完整 ZIP，全部解压后运行安装器或 `AI知识库.exe`。完整包根目录附有离线 PDF，分册入口在 `docs/manual/README.md`。GitHub 自动生成的 Source code 供自行构建。
 
-当前安装器未签名。下载后可在 PowerShell 运行以下命令，并与[同版 SHA256SUMS.txt](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5-r1/SHA256SUMS.txt) 对照。
+当前安装器未签名。下载后可在 PowerShell 运行以下命令，并与同版 `SHA256SUMS.txt` 对照。
 
 ```powershell
-Get-FileHash .\AI-Records-Setup-v1.6.5-r1-Windows-x64.exe -Algorithm SHA256
+Get-FileHash .\AI-Records-Setup-v1.6.6-Windows-x64.exe -Algorithm SHA256
 ```
 
 卸载前若不再使用 Codex 技能，先从集成面板移除。安装版可从 Windows「设置 → 应用 → 安装的应用」卸载，免安装版退出后移走 EXE 即可。资料库和偏好会保留。

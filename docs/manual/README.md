@@ -1,14 +1,18 @@
 # AI Records 操作手册
 
-**适用版本**　Windows x64 · V1.6.5 修订版 · 文件版本 1.6.5.1
+**适用版本**　Windows x64 · V1.6.6 正式版 · 文件版本 1.6.6.0
 
-[下载完整安装包](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5-r1/AI-Records-v1.6.5-r1-Windows-x64.zip) · [下载可打印的离线 PDF](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.5-r1/AI-Records-Manual-v1.6.5-r1-zh-CN.pdf) · [返回项目](../../README.md)
+[返回项目](../../README.md) · [本版说明](../releases/v1.6.6/README.md) · [独立练习](install.md#独立练习入口)
+
+**同一对话的三种操作**　[继续归档](capture.md#同一对话有了新进展) · [合并已有记录](organize.md#94-合并已有的独立记录) · [继续讨论](organize.md#93-桌面上的续存和继续讨论按钮)
+
+**这次归档是否成功？**　先看[上次归档结果](capture.md#上次归档结果)。遇到异名时可在预览里[选择已有记录](capture.md#已有回复怎样指定主记录)。[完整离线包](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-v1.6.6-Windows-x64.zip)内含[中文手册 PDF](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-Manual-v1.6.6-zh-CN.pdf)，旧版界面截图仅用来定位未变化的操作。
 
 ## 从你的任务开始
 
 | 想完成什么 | 读哪一章 | 做完后你能确认什么 |
 | --- | --- | --- |
-| 第一次安装、从旧版升级、创建或切换库 | [01 安装与第一次打开](install.md) | 能分清程序位置与资料位置，知道怎样确认修订版 |
+| 第一次安装、从旧版升级、创建或切换库 | [01 安装与第一次打开](install.md) | 能分清程序位置与资料位置，知道怎样确认当前版本 |
 | 先练一次，不接触真实对话 | [02 从样例到备份恢复](practice.md) | 有两份历史版本，能找回旧结论并验证备份 |
 | 保存 ChatGPT 或其他 AI 对话，导入文件，自己写笔记 | [03 归档、导入与笔记](capture.md) | 知道何时落盘、如何去重和接着写 |
 | 查找旧结论、分类、比较版本、处理误删 | [04 阅读、查找与整理](organize.md) | 能解释检索结果，区分移出专题、删除记录与清理历史 |

@@ -4,7 +4,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QInputDialog, QMenu
 
 from check_context import Refused
-from desk import comparison, files11, reading
+from desk import comparison, files11, reading, merging, conversation
 from desk.link_dialog import can_manage_links
 from desk.shelf import Stale, local
 from desk.widgets import icon
@@ -55,7 +55,7 @@ def folder(w, doc):
 
 
 def manage_tags(w, doc):
-    current = w.extra_tags.get(doc.topic_id, [])
+    current = w.shelf.view.labels(w.extra_tags,doc.topic_id)
     value, ok = QInputDialog.getText(w, "管理标签",
         "本机附加标签适用于这个主题的所有版本。用逗号分隔，留空可清除。\n"
         "原件中的标签会保留，附加标签仅保存在本机设置中。", text="，".join(current))
@@ -64,10 +64,12 @@ def manage_tags(w, doc):
     tags = files11._tags(value)
     w.shelf.current(doc)
     updated = dict(w.extra_tags)
+    if current == tags:
+        return
+    for topic in w.shelf.view.members(doc.topic_id):
+        updated.pop(topic, None)
     if tags:
-        updated[doc.topic_id] = tags
-    else:
-        updated.pop(doc.topic_id, None)
+        updated[w.shelf.view.owner(doc.topic_id)] = tags
     w.prefs.set("extra_tags", updated)
     w.update_tags()
     w.list_notes(keep=True)
@@ -81,7 +83,7 @@ def note_menu(w):
     if not doc:
         return menu
     chain = pane.chain()
-    latest = chain[-1]
+    latest = shelf.view.latest(doc.topic_id)
     valid = doc.topic_id not in shelf.broken
 
     def add(parent, text, symbol, slot, enabled=True):
@@ -101,7 +103,14 @@ def note_menu(w):
         action.triggered.connect(invoke)
         return action
 
-    add(menu, "复制继续讨论指令", "chat", pane.copy_continuation, can_manage_links(w, doc))
+    if doc.scope in ("本地笔记","外部导入") and not w.demo:
+        add(menu, "复制 AI 继续讨论提示词", "chat", lambda: conversation.copy_ai(w,doc))
+        if pane.can_collect():
+            add(menu, "继续归档", "add", lambda: conversation.arm(w, doc))
+        if can_manage_links(w,doc) and not shelf.view.linked(doc.topic_id):
+            add(menu, "复制 Codex 继续讨论指令", "chat", pane.copy_continuation)
+    else:
+        add(menu, "复制继续讨论指令", "chat", pane.copy_continuation, can_manage_links(w, doc))
     add(menu, "复制最新结论", "done", lambda: copy_summary(w, latest), valid)
     add(menu, "复制完整 Markdown", "copy", lambda: w.copy(doc.markdown))
     add(menu, "复制指定章节…", "book", lambda: copy_section(w, doc))
@@ -110,7 +119,7 @@ def note_menu(w):
     versions = menu.addMenu(icon("time", w.dark), "历史版本")
     versions.menuAction().setVisible(len(chain)>1)
     for d in reversed(chain):
-        title = f"V{d.version}    {d.date:%Y.%m.%d}" + ("    最新" if d is latest else "")
+        title = conversation.marker(shelf.view,d)+f"    {d.date:%Y.%m.%d}" + ("    最新" if d is latest else "")
         entry = add(versions, title, "note", lambda item=d: w.show_doc(item))
         entry.setCheckable(True)
         entry.setChecked(d.record_id == doc.record_id)
@@ -119,14 +128,19 @@ def note_menu(w):
     if local(doc) and not doc.portable:
         add(menu, "导出正文为 Markdown", "import", w.export)
     menu.addSeparator()
+    if not w.demo:
+        if merging.eligible(shelf, shelf.view.owner(doc.topic_id)) and not shelf.view.issues:
+            add(menu, "合并记录…", "add", lambda: conversation.join(w,doc))
+        if shelf.view.linked(doc.topic_id):
+            add(menu, "管理合并…", "folder", lambda: conversation.join(w,doc,True))
     add(menu, "整理资料…", "tag", w.edit_record)
     if w.project:
         add(menu, "移出当前专题", "folder", lambda key=w.project: w.project_toggle(key,doc,False))
     projects = menu.addMenu(icon("folder", w.dark), "加入专题")
     add(projects, "新建专题并加入…", "add", w.add_project)
     for name, ids in w.projects().items():
-        add(projects, ("从专题移除    " if doc.topic_id in ids else "加入    ")+name,
-            "folder", lambda key=name,add=doc.topic_id not in ids: w.project_toggle(key,doc,add))
+        add(projects, ("从专题移除    " if shelf.view.contains(ids,doc.topic_id) else "加入    ")+name,
+            "folder", lambda key=name,add=not shelf.view.contains(ids,doc.topic_id): w.project_toggle(key,doc,add))
     add(menu, "管理标签…", "tag", lambda: manage_tags(w, doc))
     from desk import trash_ui
     if not w.demo:

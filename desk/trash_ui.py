@@ -53,6 +53,8 @@ def remove(w, docs):
 def entries(w, doc):
     if w.demo or doc.topic_id in w.shelf.broken or doc.record_id not in w.shelf.docs:
         return []
+    if w.shelf.view.linked(doc.topic_id):
+        return [("移入回收站前须先撤销合并…", lambda: tell(w, "保留合并资料", "从更多操作选择「管理合并…」，撤销关联后再移走原主题。"))]
     chain = tuple(w.shelf.groups[doc.topic_id])
     if doc.digest != w.shelf.docs[doc.record_id].digest:
         return []
