@@ -59,6 +59,32 @@ class Collection166(unittest.TestCase):
         self.assertEqual(len(self.s.search()),2)
         self.assertFalse(self.s.view.contains([self.a.topic_id],self.b.topic_id))
 
+    def test_batch_explains_exclusions_before_selection(self):
+        from desk import trash_ui
+        from PySide6.QtWidgets import QDialog, QLabel, QListWidget
+        other = portable.save(self.s, draft(title="独立笔记", minutes=32))
+        self.w.refresh()
+        with patch.object(QDialog, "exec", return_value=0):
+            trash_ui.batch(self.w)
+        dialog = next(d for d in self.w.findChildren(QDialog) if d.windowTitle() == "批量删除")
+        self.assertIn("排除 1 个已合并", dialog.findChild(QLabel).text())
+        items = dialog.findChild(QListWidget)
+        self.assertEqual(items.count(), 1)
+        self.assertIn(other.title, items.item(0).text())
+        self.assertEqual(len(self.s.docs), 3)
+
+    def test_stage_and_version_use_display_number_in_chapter_picker(self):
+        for mode, name in (("version", "V2"), ("stage", "阶段 1")):
+            if mode == "stage":
+                merging.undo(self.s, self.b)
+                merging.merge(self.s, self.a, self.b, mode)
+                self.w.refresh()
+                self.w.locate(self.b)
+            action = next(a for a in self.w.note_menu().actions() if a.text() == "复制指定章节…")
+            with patch("desk.actions.QInputDialog.getItem", return_value=("", False)) as picker:
+                action.trigger()
+            self.assertTrue(picker.call_args.args[2].startswith(name))
+
     def test_practice_keeps_own_profile_when_reopened(self):
         from desktop import practice_window
         with patch.dict(os.environ, {"LOCALAPPDATA":str(self.temp/"unused")}):

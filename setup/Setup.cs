@@ -7,24 +7,38 @@ using System.Windows.Forms;
 using System.Diagnostics;
 using Microsoft.Win32;
 using System.Collections.Generic;
-[assembly: AssemblyVersion("1.6.6.0")]
-[assembly: AssemblyFileVersion("1.6.6.0")]
+[assembly: AssemblyVersion("1.6.7.0")]
+[assembly: AssemblyFileVersion("1.6.7.0")]
 [assembly: AssemblyProduct("AI Records")]
 [assembly: AssemblyTitle("AI Records · 当前用户安装")]
 class Setup : Form {
     const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\AIRecordsDesktop";
     const string App="AI知识库.exe", Remove="Uninstall.exe";
-    const string App165r="5027732afa22b3d92da44a0a0db5f523824f1b3a3f0694aa02dacb51548eb574";
-    const string Un165r="7763b4764140bffc3fd34c26c2f8a1983a05a53f13373379d70ba35328488925";
-    const string App165="791fe9f2465a06fb056e8f36cdcd24f566542a3aa725ab0dc86a263ed5bb2188";
-    const string Un165="cbe748c8e6d420ff93ee3be482c5f438fdd7fe394f0acc4b0f326f25084de0b8";
-    const string App164="58b9162f31bc62722bd3e79650f7132021e07bdcb37883aa2adb7559d49bcb01";
-    const string Un164="414b1b61091274b752cb6aabdf3ffdc46ff0b8c72722e6eaf813d12d4f92a6a1";
-    const string App163="63686a14598bbd2fb5dec1aa9df48cd052583ebac11a4f3a7a4d700da8f8c26c";
-    const string Un163="63ab7151809682ffac7b2b8c976d7aef25bcf60ed8d1365fa951275ed86ca472";
-    const string PriorApp="3cc257454ec807a6e4cb59f84c41695d6c4296e99071e1f4e1a7da44a51ed9c5";
-    const string PriorRemove="d5b386aca632a3c158b0a891a7b48c5d5cbbfda3367ba0fe08fcd417fedbaf1c";
+#if !UNINSTALL
+    // One table for upgrade checks and disposable installer verification.
+    static readonly Dictionary<string,string[]> Releases=new Dictionary<string,string[]> {
+        {"166",new[]{"3754a605ce6e626e0f4c9dc3565f2a95b04f8975960bbfffb5f1b336e7635e57",
+                      "72b889c267261a2ffd59101e92daf3ddf91498bfdc69696b107cfacf9a2ea5a5"}},
+        {"165r",new[]{"5027732afa22b3d92da44a0a0db5f523824f1b3a3f0694aa02dacb51548eb574",
+                      "7763b4764140bffc3fd34c26c2f8a1983a05a53f13373379d70ba35328488925"}},
+        {"165",new[]{"791fe9f2465a06fb056e8f36cdcd24f566542a3aa725ab0dc86a263ed5bb2188",
+                      "cbe748c8e6d420ff93ee3be482c5f438fdd7fe394f0acc4b0f326f25084de0b8"}},
+        {"164",new[]{"58b9162f31bc62722bd3e79650f7132021e07bdcb37883aa2adb7559d49bcb01",
+                      "414b1b61091274b752cb6aabdf3ffdc46ff0b8c72722e6eaf813d12d4f92a6a1"}},
+        {"163",new[]{"63686a14598bbd2fb5dec1aa9df48cd052583ebac11a4f3a7a4d700da8f8c26c",
+                      "63ab7151809682ffac7b2b8c976d7aef25bcf60ed8d1365fa951275ed86ca472"}},
+        {"162",new[]{"3cc257454ec807a6e4cb59f84c41695d6c4296e99071e1f4e1a7da44a51ed9c5",
+                      "d5b386aca632a3c158b0a891a7b48c5d5cbbfda3367ba0fe08fcd417fedbaf1c"}},
+    };
     const string Old="a74b7d29adcf3009cca2ba9e08be4700c44d8bd1fe952862401f38b2fd13e227";
+    static bool KnownPair(string app,string remove) {
+        if(app==Payload.AppHash)return remove==null||remove==Payload.UnHash;
+        if(app==Old)return remove==null||remove==Releases["162"][1]||remove==Releases["163"][1];
+        foreach(var pair in Releases.Values)
+            if(app==pair[0])return remove==null||remove==pair[1];
+        return false;
+    }
+#endif
     static string lab=null;
     static string Home(Environment.SpecialFolder kind) {
         return lab==null ? Environment.GetFolderPath(kind) : Path.Combine(lab,kind.ToString());
@@ -101,13 +115,12 @@ class Setup : Form {
         string exe=Path.Combine(dir,App),un=Path.Combine(dir,Remove);
         Check(Last==null||dir==Last,"请先卸载已有版本，或使用原目录升级。");
         string appHash=File.Exists(exe)?Hash(exe):null;
-        bool known=appHash==Payload.AppHash||appHash==App165r||appHash==App165||appHash==App164||appHash==App163||appHash==PriorApp||appHash==Old;
+        bool known=KnownPair(appHash,null);
         Check(appHash==null||known,"已有程序来源不明或已被修改，请选择其他目录。");
         if(File.Exists(un)) {
             string unHash=Hash(un);
-            bool previous=appHash==App165r ? unHash==Un165r : appHash==App165 ? unHash==Un165 :
-                          appHash==App164 ? unHash==Un164 : known&&(unHash==Un163||unHash==PriorRemove);
-            Check(unHash==Payload.UnHash||previous,"发现其他卸载程序，请选择其他目录。");
+            Check(appHash==null ? unHash==Payload.UnHash : KnownPair(appHash,unHash),
+                  "卸载程序与已有版本不匹配，请核对安装目录。");
         }
         Check(!Directory.Exists(dir)||known||Last==dir||Directory.GetFileSystemEntries(dir).Length==0,"请为程序选择空文件夹，勿安装到资料库中。");
         Directory.CreateDirectory(dir);
@@ -135,7 +148,7 @@ class Setup : Form {
             if(lab!=null)File.WriteAllText(Path.Combine(lab,"install.txt"),dir);
             else using(var key=Registry.CurrentUser.CreateSubKey(Key)) {
                 key.SetValue("DisplayName","AI Records");
-                key.SetValue("DisplayVersion","1.6.6");
+                key.SetValue("DisplayVersion","1.6.7");
                 key.SetValue("DisplayIcon",exe);
                 key.SetValue("InstallLocation",dir);
                 key.SetValue("UninstallString","\""+un+"\"");
@@ -166,7 +179,7 @@ class Setup : Form {
         MaximizeBox=false;FormBorderStyle=FormBorderStyle.FixedDialog;
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         var color=Color.FromArgb(171,23,79);
-        Add(new Label(),"AI Records    /    1.6.6",30,28,530,44).Font=new Font(Font.FontFamily,19,FontStyle.Bold);
+        Add(new Label(),"AI Records    /    1.6.7",30,28,530,44).Font=new Font(Font.FontFamily,19,FontStyle.Bold);
         Add(new Label(),"安装到当前 Windows 账户。首次打开时再选择资料库。",32,85,553,30);
         Add(new Label(),"程序位置",32,134,250,25).ForeColor=color;
         string path=Last??Standard;
@@ -227,25 +240,29 @@ class Setup : Form {
                         image.Save(Path.Combine(lab,"setup.png"),System.Drawing.Imaging.ImageFormat.Png);
                     }
                 }
+                foreach(var pair in Releases.Values) {
+                    Check(KnownPair(pair[0],pair[1]),"upgrade pair");
+                    Check(!KnownPair(pair[0],"unrelated"),"mismatched files");
+                }
                 Directory.CreateDirectory(Standard);
-                var fixture165r=Path.Combine(Environment.CurrentDirectory,"previous-165r.exe");
-                var fixture165=Path.Combine(Environment.CurrentDirectory,"previous-165.exe");
-                var fixture164=Path.Combine(Environment.CurrentDirectory,"previous-164.exe");
-                var fixture163=Path.Combine(Environment.CurrentDirectory,"previous-163.exe");
                 var unFixture=Path.Combine(Environment.CurrentDirectory,"previous-remove.exe");
                 var note=Path.Combine(Standard,"example.md");
-                bool use165r=File.Exists(fixture165r),use165=File.Exists(fixture165),use164=File.Exists(fixture164),use163=File.Exists(fixture163);
-                int count=(use165r?1:0)+(use165?1:0)+(use164?1:0)+(use163?1:0);
+                string prior=null;
+                foreach(string version in Releases.Keys) {
+                    if(!File.Exists("previous-"+version+".exe"))continue;
+                    Check(prior==null,"请只提供一个旧版本。");
+                    prior=version;
+                }
                 string scenario="conflict protection, fresh install";
-                if(count>0||File.Exists(unFixture)) {
-                    Check(count==1&&File.Exists(unFixture),"请提供一份旧版程序和对应的卸载程序。");
-                    File.Copy(use165r?fixture165r:use165?fixture165:use164?fixture164:fixture163,Path.Combine(Standard,App));
+                if(prior!=null||File.Exists(unFixture)) {
+                    Check(prior!=null&&File.Exists(unFixture),"请提供一份旧版程序和对应的卸载程序。");
+                    File.Copy("previous-"+prior+".exe",Path.Combine(Standard,App));
                     File.Copy(unFixture,Path.Combine(Standard,Remove));
-                    Check(Hash(Path.Combine(Standard,App))==(use165r?App165r:use165?App165:use164?App164:App163)
-                          &&Hash(Path.Combine(Standard,Remove))==(use165r?Un165r:use165?Un165:use164?Un164:Un163),"旧版升级测试文件校验失败。");
+                    Check(Hash(Path.Combine(Standard,App))==Releases[prior][0]
+                          &&Hash(Path.Combine(Standard,Remove))==Releases[prior][1],"旧版升级测试文件校验失败。");
                     File.WriteAllText(Path.Combine(lab,"install.txt"),Standard);
                     File.WriteAllText(note,"sample");
-                    scenario=use165r?"upgrade 1.6.5-r1":use165?"upgrade 1.6.5":use164?"upgrade 1.6.4":"upgrade 1.6.3";
+                    scenario="upgrade "+prior;
                 }
                 else {
                     File.WriteAllText(Path.Combine(Standard,App),"unrelated");
@@ -257,7 +274,7 @@ class Setup : Form {
                 Install(Standard,true,true);
                 Check(Hash(Path.Combine(Standard,App))==Payload.AppHash&&Hash(Path.Combine(Standard,Remove))==Payload.UnHash,"payload");
                 Check(File.Exists(Link(true))&&File.Exists(Link(false)),"shortcut");
-                if(count>0)Check(File.ReadAllText(note)=="sample","preserve on upgrade");
+                if(prior!=null)Check(File.ReadAllText(note)=="sample","preserve on upgrade");
                 else File.WriteAllText(note,"sample");
                 Install(Standard,true,false);
                 Check(!File.Exists(Link(true))&&File.Exists(Link(false)),"upgrade");

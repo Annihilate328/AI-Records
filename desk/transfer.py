@@ -49,22 +49,30 @@ def unwrap(raw):
     return text
 
 
+def parse_import(raw, fallback):
+    """Manual imports always preview. An invalid AR envelope must never become a note."""
+    text = unwrap(raw)
+    if text.startswith("<!-- AR:"):
+        return _packet(text, None)[0]
+    return portable.parse(raw, fallback)
+
+
 def parse_packet(raw, expected=None):
-    from desk.files11 import _front
-    line, _, payload = unwrap(raw).partition('\n')
+    return _packet(unwrap(raw), expected)
+
+
+def _packet(text, expected):
+    line, _, payload = text.partition('\n')
     m = HEADER.fullmatch(line)
     if not m or (expected and m[3] != expected):
         raise ValueError("AR 指令、分类或请求码不匹配。请复制本次完整代码块。")
     if not payload.endswith('\n'+END) or payload.count('<!-- AR:') != 1:
         raise ValueError("AR 内容不完整或包含多条指令，请检查结束标记。")
     text = payload[:-len(END)].rstrip()+'\n'
-    fields, _ = _front(text)
-    if set(fields) - {'format','title','tags','kind','source','date','thread_hint'}:
-        raise ValueError("文件头包含不支持的字段，请移除编号、路径或其他控制字段。")
-    draft = portable.parse(text)
+    draft = portable.parse(text, allowed_fields={'format','title','tags','kind','source','date','thread_hint'})
     if draft.thread_hint == m[3]:
         raise ValueError("对话标记误用了请求码，请修正或移除 thread_hint。")
-    if not draft.structured or not draft.source or len(draft.tags) > 11 or not draft.body.split("\n## ",1)[0].removeprefix("## 当前结论").strip():
+    if not draft.structured or not draft.source or len(draft.tags) > 11:
         raise ValueError("请提供含来源、类型、标题和当前结论的标准记录，最多 11 个标签。")
     if "://" in draft.source or draft.source in {"当前 AI 平台名","当前AI平台名"} or draft.title=="实际主题":
         raise ValueError("请填写实际标题与 AI 平台名称，不要使用链接或模板占位符。")
@@ -88,6 +96,6 @@ def resolve(raw, key, downloads):
         if match[1] != key or not downloads:
             raise ValueError("文件指令与本次请求不匹配。")
         path = Path(downloads)/f'ar-{key}.md'
-        text = portable.from_file(path)
-    draft, action = parse_packet(text,key)
+        text = unwrap(portable.from_file(path))
+    draft, action = _packet(text,key)
     return text, draft, action

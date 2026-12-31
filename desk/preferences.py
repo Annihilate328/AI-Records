@@ -45,7 +45,7 @@ class Preferences:
                 value = json.loads(row[0])
                 if type(value) is type(default):
                     return value
-            except (ValueError, RecursionError):
+            except (ValueError, TypeError, RecursionError):
                 pass
         return default
 
@@ -58,15 +58,6 @@ class Preferences:
             self.db.executemany("INSERT OR REPLACE INTO settings VALUES (?,?,?)",
                                 [("all" if global_ else self.space, name, json.dumps(value, ensure_ascii=False))
                                  for name,value in values.items()])
-
-    def toggle(self, name, key):
-        items = self.get(name, [])
-        if key in items:
-            items.remove(key)
-        else:
-            items.append(key)
-        self.set(name, items)
-        return key in items
 
     def remember(self, key, position=None):
         if not key or not self.get("history", True):

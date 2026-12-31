@@ -412,7 +412,7 @@ class Window(QMainWindow):
         self.size_px = max(12,min(24,self.prefs.get("size",16,True)))
         if not demo:
             self.previous = root
-        self.setWindowTitle("知识资料库   ·   "+("示例库" if demo else str(root))+"   |   V1.6.6")
+        self.setWindowTitle("知识资料库   ·   "+("示例库" if demo else str(root))+"   |   V1.6.7")
         self.projects_expanded = True
         self.nav_state = None
         self.demo_badge.setVisible(demo)
@@ -432,6 +432,7 @@ class Window(QMainWindow):
     def last_read(self):
         if self.prefs.get("history", True):
             return next((self.shelf.docs[k] for k in self.prefs.get("recent", {}) if k in self.shelf.docs), None)
+        return None
 
     def startup(self):
         last = self.last_read() if self.prefs.get("resume", False) else None
@@ -629,7 +630,7 @@ class Window(QMainWindow):
                 self.show_filters(False)
             self.pane.visit()
 
-    def selected(self, item, previous):
+    def selected(self, item, _previous):
         if item.isValid():
             self.notes.preview(None)
             self.show_doc(self.shelf.docs[item.data(Qt.UserRole)])
@@ -655,8 +656,6 @@ class Window(QMainWindow):
         if visit:
             self.pane.visit()
         self.statusBar().clearMessage()
-        from desk.conversation import marker
-        self.pane.title.setToolTip(escape(f"{d.path.relative_to(self.shelf.root)}  ·  {marker(self.shelf.view,d)}"))
 
     def locate(self, d):
         self.reset()
@@ -664,68 +663,55 @@ class Window(QMainWindow):
 
     def blank(self, stale=False):
         self.pages.setCurrentIndex(1)
-        self.stale = stale
         self.statusBar().clearMessage()
         self.samples.setVisible(not self.demo and not self.project)
-        if stale:
-            title, body, action = "原件发生了变化", "请刷新资料库后再打开，未写入任何更改。", "刷新"
-        elif self.project and self.project not in self.projects():
-            title,body,action = "专题已改名或删除","请从侧栏重新选择专题。","查看全部资料"
-        elif self.shelf.groups and (not self.project or not self.project_empty()) and self.active_conditions():
-            title,body,action = "当前范围内没有匹配的资料","可以移除部分条件，或清除筛选并保留搜索词。","清除筛选"
-        elif self.shelf.groups and (not self.project or not self.project_empty()) and self.query.text():
-            title,body = "没有匹配的资料","请尝试其他关键词，或清空搜索查看当前范围。"
-            action = "查看整个专题" if self.project else "清空搜索"
-        elif self.project and self.shelf.groups:
-            if self.project_empty():
-                title,body,action = "专题里还没有资料","从资料库中挑选已有资料。一条资料可以同时加入多个专题。","加入资料"
-            else:
-                title,body,action = "专题中没有匹配的资料","清除搜索和筛选后，查看此专题中的全部资料。","查看整个专题"
-        elif self.mode == "最近阅读" and not self.prefs.get("recent", {}):
-            if self.prefs.get("history", True):
-                title, body, action = "还没有阅读记录", "打开一篇资料阅读后，会在这里显示。", "查看全部资料"
-            else:
-                title, body, action = "阅读历史已关闭", "可在右上角菜单中重新开启阅读历史。", "查看全部资料"
-        elif self.project and not self.shelf.errors:
-            title,body,action = "资料库中还没有资料","先导入一份 Markdown，保存后会加入当前专题。","导入并加入专题"
-        elif self.mode == "收藏" and self.shelf.docs:
-            title, body, action = "还没有收藏资料", "在阅读页点收藏，之后就能在这里找到它。", "查看全部资料"
-        elif self.shelf.docs:
-            title, body, action = "没有匹配的资料", "试试其他关键词，或清除分类、标签与目录筛选。", "查看全部资料"
-        elif self.shelf.errors:
-            title, body, action = "有文件需要核对", "暂时没有可读的 Markdown。打开概览查看原因。", "查看概览"
-        else:
-            title, body, action = ("从一份 Markdown 开始", "把 .md 文件拖到窗口，或按 Ctrl + Shift + V 粘贴内容。\n"
-                                   "导入页面提供可复制的 AI 整理指令。\n\n"
-                                   "从「归档」复制 Prompt 发给 AI，再复制回复代码块即可保存。", "导入 Markdown")
+        title, body, action, self.first_action = self.empty_state(stale)
         self.welcome.setText(title)
         self.instructions.setText(body)
         self.start.setText(action)
 
-    def first(self):
-        if self.stale:
-            self.refresh()
-        elif self.project and self.project not in self.projects():
-            self.filter()
-        elif self.shelf.groups and (not self.project or not self.project_empty()) and self.active_conditions():
-            self.clear_filters()
-        elif self.shelf.groups and (not self.project or not self.project_empty()) and self.query.text():
-            self.query.clear()
-            self.list_notes()
-        elif self.project and self.shelf.groups:
-            if self.project_empty():
-                self.organize("add",self.project)
-            else:
-                self.open_project(self.project)
-        elif self.project and not self.shelf.errors:
-            self.import_note(join=self.project)
-        elif self.shelf.docs or self.mode == "最近阅读":
-            self.filter()
-        elif self.shelf.errors:
-            self.health()
-        else:
-            self.import_note()
+    def empty_state(self, stale):
+        """Choose the empty-page explanation and its action together."""
+        if stale:
+            return "原件发生了变化", "请刷新资料库后再打开，未写入任何更改。", "刷新", self.refresh
+        if self.project and self.project not in self.projects():
+            return "专题已改名或删除", "请从侧栏重新选择专题。", "查看全部资料", self.filter
+        if self.shelf.groups:
+            if self.project and self.project_empty():
+                return ("专题里还没有资料", "从资料库中挑选已有资料。一条资料可以同时加入多个专题。",
+                        "加入资料", lambda: self.organize("add", self.project))
+            if self.active_conditions():
+                return ("当前范围内没有匹配的资料", "可以移除部分条件，或清除筛选并保留搜索词。",
+                        "清除筛选", self.clear_filters)
+            if self.query.text():
+                return ("没有匹配的资料", "请尝试其他关键词，或清空搜索查看当前范围。",
+                        "查看整个专题" if self.project else "清空搜索", self.clear_query)
+        if self.mode == "最近阅读" and not self.prefs.get("recent", {}):
+            if self.prefs.get("history", True):
+                return "还没有阅读记录", "打开一篇资料阅读后，会在这里显示。", "查看全部资料", self.filter
+            return "阅读历史已关闭", "可在右上角菜单中重新开启阅读历史。", "查看全部资料", self.filter
+        if self.project and not self.shelf.groups and not self.shelf.errors:
+            return ("资料库中还没有资料", "先导入一份 Markdown，保存后会加入当前专题。",
+                    "导入并加入专题", lambda: self.import_note(join=self.project))
+        if self.shelf.docs:
+            if self.mode == "收藏":
+                return "还没有收藏资料", "在阅读页点收藏，之后就能在这里找到它。", "查看全部资料", self.filter
+            return "没有匹配的资料", "试试其他关键词，或清除分类、标签与目录筛选。", "查看全部资料", self.filter
+        if self.shelf.errors:
+            return "有文件需要核对", "暂时没有可读的 Markdown。打开概览查看原因。", "查看概览", self.health
+        return ("从一份 Markdown 开始", "把 .md 文件拖到窗口，或按 Ctrl + Shift + V 粘贴内容。\n"
+                "导入页面提供可复制的 AI 整理指令。\n\n"
+                "从「归档」复制 Prompt 发给 AI，再复制回复代码块即可保存。", "导入 Markdown", self.import_note)
 
+    def clear_query(self):
+        self.query.clear()
+        self.list_notes()
+
+    def first(self):
+        if self.project and self.project not in self.projects():
+            self.filter()
+        else:
+            self.first_action()
 
     def notice(self, msg):
         self.statusBar().showMessage("  "+msg,5000)
@@ -739,7 +725,9 @@ class Window(QMainWindow):
             self.notice("独立练习模式不安装或更改 Codex 组件。")
             return
         from desk.integration import Integration
-        Integration(self).exec()
+        dialog = Integration(self)
+        dialog.exec()
+        dialog.deleteLater()
 
     def archive_commands(self):
         first = [("停止接收",self.receiver.cancel),None] if self.receiver.key else []
@@ -753,33 +741,7 @@ class Window(QMainWindow):
                 ("复制指定 ChatGPT 对话归档指令", self.copy_chatgpt),
                 ("复制保存当前讨论指令", self.copy_save_command),
                 ("复制查找历史指令", lambda: self.copy("$find-discussion ")),
-                ("安装与检测…",self.integration)]),
-            None,
-            ("查看调用条件与保存位置", self.archive_status)])
-
-    def archive_status(self):
-        try:
-            folder = codex_home() / "skills"
-            states = []
-            for name in ("save-discussion", "find-discussion"):
-                path = folder / name / "SKILL.md"
-                try:
-                    files11._local(path)
-                    for parent in reversed(path.parents):
-                        regular(parent, True)
-                    regular(path)
-                    state = "已找到技能文件"
-                except (OSError, Refused, ValueError):
-                    state = "未找到可用文件"
-                states.append(f"{name}　{state}")
-            detail = "\n".join(states)
-        except (OSError, Refused, ValueError, RuntimeError):
-            detail = "无法检查技能目录，请核对 CODEX_HOME 与本机安装。"
-        tell(self, "调用条件与保存位置",
-             f"桌面当前资料库\n{self.shelf.root}\n\n{detail}\n\n"
-             "桌面只能检查本机文件。技能和 ChatGPT 历史能否在本轮使用，请在本机 Codex 核对。"
-             "无法读取时，可用 AI 整理指令生成 Markdown 再导入。\n\n"
-             "复制指令不会保存。发送后请核对回执中的文件路径和版本，若与当前库不同，请按 Ctrl + O 打开对应目录。")
+                ("安装与检测…",self.integration)])])
 
     def copy_chatgpt(self, source=""):
         self.copy("$save-discussion 保存ChatGPT对话 " + source)
@@ -862,11 +824,11 @@ class Window(QMainWindow):
         profile = self.shelf
         capabilities = "全文索引" if profile.fts else "普通检索"
         tell(self,"关于 AI Records",
-             "AI Records · Windows 桌面版 V1.6.6\n文件版本 1.6.6.0\n"
+             "AI Records · Windows 桌面版 V1.6.7\n文件版本 1.6.7.0\n"
              "随包 Codex 手动组件协议 V1.5.0\n\n"
              f"当前资料库　{profile.root}\n"
              f"检索方式　{capabilities}　·　需核对 {len(profile.errors)} 项\n"
-             "「归档 → 查看调用条件与保存位置」可检查本机安装。"
+             "「归档 → Codex 手动技能 → 安装与检测…」可核对保存位置和本机安装。"
              "能否访问对话取决于当前 Codex 会话。")
 
     def library_menu(self):
@@ -1110,11 +1072,12 @@ class Window(QMainWindow):
         title = "重命名专题" if old else "新建专题并加入" if join else "新建专题"
         text,ok = QInputDialog.getText(self,title,"专题名称（最多 30 字）",text=old)
         if not ok or text.strip()==old:
-            return
+            return None
         try:
             return organize.valid_name(text,self.projects())
         except ValueError as exc:
             tell(self,"请检查专题名称",str(exc))
+            return None
 
     def create_project(self):
         name = self.project_name()
@@ -1142,11 +1105,12 @@ class Window(QMainWindow):
             return
         projects = self.projects()
         ids = projects.get(name,[])
-        if adding is not None and (name not in projects or adding == self.shelf.view.contains(ids,doc.topic_id)):
+        member = self.shelf.view.contains(ids, doc.topic_id)
+        if adding is not None and (name not in projects or adding == member):
             self.list_notes(keep=True)
             self.notice("专题成员已变化，已刷新列表。")
             return
-        adding = not self.shelf.view.contains(ids,doc.topic_id)
+        adding = not member
         projects[name] = organize.grouped_membership(self.shelf.view,ids,[doc.topic_id],adding)
         self.prefs.set("projects",projects)
         self.list_notes(keep=True)

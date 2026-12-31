@@ -52,13 +52,13 @@ def main():
     args = parser.parse_args()
     app = QApplication(["AI知识库"])
     app.setApplicationName("AI 知识资料库")
-    app.setApplicationVersion("1.6.6")
+    app.setApplicationVersion("1.6.7")
     app.setStyle("Fusion")
     if args.verify:
         from desk.verify import run
         return run(app,args.verify.absolute())
 
-    def error(kind, value, trace):
+    def error(_kind, value, _trace):
         tell(app.activeWindow(),"操作未完成",str(value) if isinstance(value,FAILURES)
              else "请保留草稿并检查文件，必要时关闭后重试。")
     sys.excepthook = error

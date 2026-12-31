@@ -358,3 +358,25 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(w.project,"秋游")
         self.assertEqual(w.projects()["秋游"],[dialog.saved.topic_id])
         self.assertEqual(w.pane.doc.topic_id,dialog.saved.topic_id)
+
+    def test_quick_tags_read_fresh_preferences_and_preserve_concurrent_edits(self):
+        w = self.w
+        w.locate(self.first)
+        key = self.first.topic_id
+        other = Preferences(self.settings)
+        self.addCleanup(other.close)
+        other.bind(self.root)
+        other.set("extra_tags", {key: ["刚保存"]})
+        newer = {key: ["刚保存"], self.other.topic_id: ["另一窗口"]}
+
+        def changed(*_args, **_kwargs):
+            other.set("extra_tags", newer)
+            return "覆盖", True
+
+        action = next(a for a in w.note_menu().actions() if a.text() == "管理标签…")
+        with patch.object(QInputDialog, "getText", side_effect=changed) as prompt:
+            action.trigger()
+        self.assertEqual(prompt.call_args.kwargs["text"], "刚保存")
+        self.assertEqual(w.prefs.get("extra_tags", {}), newer)
+        self.assertIn("标签已变化", w.statusBar().currentMessage())
+        self.assertEqual(self.snapshot(), self.originals)

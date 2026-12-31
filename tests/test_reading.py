@@ -1,6 +1,6 @@
 """Synthetic in-memory archives only. No installation, history files, server or user library."""
 from dataclasses import replace
-from itertools import product
+from itertools import pairwise, product
 import json
 from pathlib import Path
 import sys
@@ -164,7 +164,7 @@ class ReadingTests(unittest.TestCase):
             pairs = list(reading._alignment(a, b))
             self.assertEqual(len(pairs), best[-1])
             self.assertTrue(all(a[i] == b[j] for i, j in pairs))
-            self.assertTrue(all(i < k and j < n for (i, j), (k, n) in zip(pairs, pairs[1:])))
+            self.assertTrue(all(i < k and j < n for (i, j), (k, n) in pairwise(pairs)))
 
     def test_large_input_fails_explicitly(self):
         doc = example()
@@ -182,12 +182,10 @@ class ReadingTests(unittest.TestCase):
 
     def test_timeline_budget_includes_change_only_versions(self):
         doc = replace(example(), body="", mode="续存", change="修订")
-        with patch.object(reading, "MAX_ENTRIES", 2):
-            with self.assertRaisesRegex(ValueError, "时间线"):
-                reading.timeline(replace(doc, version=i) for i in (2, 3, 4))
-        with patch.object(reading, "MAX_TIMELINE_CHARS", 3):
-            with self.assertRaisesRegex(ValueError, "时间线"):
-                reading.timeline(replace(doc, version=i) for i in (2, 3))
+        with patch.object(reading, "MAX_ENTRIES", 2), self.assertRaisesRegex(ValueError, "时间线"):
+            reading.timeline(replace(doc, version=i) for i in (2, 3, 4))
+        with patch.object(reading, "MAX_TIMELINE_CHARS", 3), self.assertRaisesRegex(ValueError, "时间线"):
+            reading.timeline(replace(doc, version=i) for i in (2, 3))
 
     def test_explanation_is_visible_in_diff_and_never_filled_in(self):
         first = example(history=[dict(stage="用户要求", detail="搅拌")])

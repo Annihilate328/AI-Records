@@ -21,9 +21,7 @@ def line(payload):
 
 class SkillStatusTest(unittest.TestCase):
     def setUp(self):
-        scratch = BASE/"build/discovery142"
-        scratch.mkdir(parents=True, exist_ok=True)
-        tmp = Path(self.enterContext(TemporaryDirectory(dir=scratch)))
+        tmp = Path(self.enterContext(TemporaryDirectory())).resolve()
         self.home, self.cwd = tmp/"用户 目录", tmp/"工作目录"
         self.home.mkdir()
         self.cwd.mkdir()

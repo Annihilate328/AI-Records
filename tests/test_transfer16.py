@@ -45,6 +45,24 @@ class Protocol(unittest.TestCase):
             with self.subTest(a=a), self.assertRaises(ValueError):
                 transfer.parse_packet(packet().replace(a,b), KEY)
 
+    def test_packet_header_checked_once_even_with_wrapper(self):
+        from desk import files11
+        with patch.object(files11,"_front",wraps=files11._front) as parse_header:
+            note = transfer.parse_import("~~~markdown\n"+packet()+"\n~~~", "普通")
+        self.assertTrue(note.structured)
+        parse_header.assert_called_once()
+        for invalid in (packet().replace("每天读十分钟。",""),
+                        packet().replace("title:", "path: forbidden\ntitle:"),
+                        packet().replace("AR:END","broken")):
+            with self.assertRaises(ValueError):
+                transfer.parse_import(invalid,"普通")
+
+    def test_wrapped_fields_are_validated_after_unwrapping(self):
+        header,body=packet().split("\n",1)
+        body=body.replace("title:","path: forbidden\ntitle:").replace(transfer.END,"~~~\n"+transfer.END)
+        with self.assertRaisesRegex(ValueError,"不支持的字段"):
+            transfer.parse_packet(header+"\n~~~markdown\n"+body)
+
     def test_file(self):
         (self.root/f'ar-{KEY}.md').write_text(packet(),encoding='utf8')
         line = f'<!-- AR:FILE version="1" name="ar-{KEY}.md" -->'
@@ -64,7 +82,7 @@ class Protocol(unittest.TestCase):
         self.assertEqual(shelf.search("学习/阅读")[0].record_id,doc.record_id)
         self.assertNotIn("AR:IMPORT",doc.markdown)
         self.assertNotIn(KEY,doc.markdown)
-        self.assertTrue(portable.duplicates(shelf,b)[0])
+        self.assertTrue(portable.duplicates(shelf,b).copies)
         newer,_=transfer.parse_packet(packet().replace("十分钟","十二分钟"))
         self.assertEqual(portable.save(shelf,newer,doc).version,2)
 
@@ -140,6 +158,8 @@ class Desktop(unittest.TestCase):
         menu = dict(i for i in popup.call_args.args[1] if i)
         commands = dict(menu["Codex 手动技能"])
         self.assertEqual(len(commands), 4)
+        self.assertNotIn("查看调用条件与保存位置",menu)
+        self.assertIn("安装与检测…",commands)
         commands["复制查找历史指令"]()
         self.cb.setText.assert_called_with("$find-discussion ")
 
@@ -155,3 +175,33 @@ class Desktop(unittest.TestCase):
         self.r.arm()
         self.w.load(self.root)
         self.assertIsNone(self.r.key)
+
+    def test_expired_delivery_stops_immediately(self):
+        self.r.arm()
+        self.r.deadline=0
+        self.r.receive(packet(self.r.key))
+        self.assertIsNone(self.r.key)
+        self.assertFalse(self.r.tick.isActive())
+        self.assertEqual(self.r.receipt[2],"接收超时")
+        self.assertFalse(self.w.shelf.docs)
+
+    def test_normalized_title_suggests_without_binding(self):
+        from desk.importer import Importer
+        self.r.arm()
+        self.feed(packet(self.r.key).replace("阅读练习","Ａ  计划"))
+        self.r.arm()
+        incoming=packet(self.r.key).replace("阅读练习","a 计划").replace("十分钟","十二分钟")
+        with patch.object(self.w,"import_note") as preview:
+            self.feed(incoming)
+            preview.assert_called_once()
+        dlg=Importer(self.w)
+        dlg.populate(incoming)
+        self.assertEqual(dlg.relation.count(),2)
+        self.assertTrue(dlg.relation.isHidden())
+        self.assertFalse(dlg.confirm.isEnabled())
+        self.assertFalse(dlg.continue_button.isHidden())
+        self.assertFalse(dlg.independent.isHidden())
+        self.assertEqual(len(self.w.shelf.docs),1)
+        dlg.continue_button.click()
+        dlg.save()
+        self.assertEqual(dlg.saved.version,2)

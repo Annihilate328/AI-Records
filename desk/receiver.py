@@ -1,5 +1,6 @@
 """An opt-in, one-reply clipboard receiver owned by one library window."""
 from html import escape
+from math import ceil
 from dataclasses import replace
 from datetime import datetime
 from secrets import token_hex
@@ -26,9 +27,6 @@ class Receiver(QObject):
         self.hint = ""
         self.receipt = None
         self.tray = None
-        self.timer = QTimer(self)
-        self.timer.setSingleShot(True)
-        self.timer.timeout.connect(self.expire)
         self.pending = QTimer(self)
         self.pending.setSingleShot(True)
         self.pending.timeout.connect(self.read)
@@ -124,7 +122,7 @@ class Receiver(QObject):
 
     def countdown(self):
         if self.key:
-            remain=max(0,int(self.deadline-monotonic()+0.999))
+            remain=max(0,ceil(self.deadline-monotonic()))
             if not remain:
                 self.expire()
             else:
@@ -193,7 +191,6 @@ class Receiver(QObject):
         self.file = file
         self.shelf = w.shelf
         self.deadline = monotonic()+900
-        self.timer.start(900000)
         self.tick.start(1000)
         self.waiting()
         QApplication.clipboard().dataChanged.connect(self.changed)
@@ -235,7 +232,6 @@ class Receiver(QObject):
         if self.key:
             QApplication.clipboard().dataChanged.disconnect(self.changed)
             self.pending.stop()
-            self.timer.stop()
             self.key = None
             self.shelf = None
             self.win.commands.setText("归档 ▾")
@@ -276,17 +272,19 @@ class Receiver(QObject):
         self.receive(QApplication.clipboard().text())
 
     def receive(self,text):
-        if not self.key or monotonic()>=self.deadline:
+        if not self.key:
             return
-        if ("<!-- AR:END -->" in text[-80:] or "format: ai-record/v1" in text[:320]) and self.key not in text[:240]:
-            self.report("尚未保存","本次请求未匹配，请复制本次完整回复。")
-            self.update_banner("未匹配本次请求","请复制含开头与结束标记的完整回复，或手动导入。")
+        if monotonic() >= self.deadline:
+            self.expire()
             return
-        if text.lstrip().startswith("<!-- AR:") and self.key not in text[:240]:
-            self.report("尚未保存","本次请求未匹配，请复制本次完整回复。")
-            self.update_banner("请求不匹配","请复制本次 AI 回复，或手动导入旧结果。")
+        head = text[:320]
+        start = head.lstrip("\ufeff \t\r\n")
+        if self.key not in head[:240]:
+            if start.startswith("<!-- AR:") or transfer.END in text[-80:] or "format: ai-record/v1" in head:
+                self.report("尚未保存","本次请求未匹配，请复制本次完整回复。")
+                self.update_banner("未匹配本次请求","请复制含开头与结束标记的完整回复，或手动导入。")
             return
-        if not text.lstrip().startswith(("<!-- AR:", "\x60\x60\x60", "~~~")) or self.key not in text[:240]:
+        if not start.startswith(("<!-- AR:", "\x60\x60\x60", "~~~")):
             return
         if self.file and '<!-- AR:FILE' in text[:64]:
             downloads = QStandardPaths.writableLocation(QStandardPaths.DownloadLocation)
@@ -315,17 +313,16 @@ class Receiver(QObject):
             return
         try:
             shelf.refresh()
-            copies,parents = portable.duplicates(shelf,draft,target=target)
-            same = any(normalize(d.title)==normalize(draft.title) for d in shelf.docs.values())
-            if target:
-                portable.check_target(shelf,target,expected)
+            matches = portable.duplicates(shelf,draft,target=target)
+            copies = matches.copies
             mismatch = draft.thread_hint and draft.thread_hint!=hint
             if target:
+                portable.check_target(shelf,target,expected)
                 mismatch = mismatch or normalize(draft.source)!=normalize(target.source)
-                mismatch = mismatch or any(p.topic_id!=target.topic_id for p in parents)
+                mismatch = mismatch or any(p.topic_id!=target.topic_id for p in matches.parents)
             if (action=="preview" or (target and copies and shelf.view.owner(copies[0].topic_id)!=target.topic_id)
                     or (not copies and (mismatch or shelf.errors or shelf.broken
-                                        or (not target and (same or parents))))):
+                                        or (not target and (matches.same_title or matches.parents))))):
                 self.show()
                 self.report("等待确认","当前尚未保存，请核对导入预览。")
                 w.import_note(raw=raw,target=target)

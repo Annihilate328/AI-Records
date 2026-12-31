@@ -87,6 +87,21 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(len(v.chain(a.topic_id)), 2)
         self.assertEqual(merging.undo(self.s, [b, c]).children(a.topic_id), [])
 
+    def test_combined_alias_tag_and_record_matches_one_revision(self):
+        a, b, c = self.a, self.b, self.c
+        merging.merge(self.s, a, [b, c])
+        tags = {c.topic_id: ["春天 标记"]}
+        for fts in {self.s.fts, False}:
+            self.s.fts = fts
+            for query in ('公园 "春天 标记" 燕子', "公园 " + b.record_id[:8], "公园 春天 燕子"):
+                with self.subTest(fts=fts, query=query):
+                    found, = self.s.search(query, extra_tags=tags)
+                    self.assertEqual(found.record_id, b.record_id)
+                    self.assertFalse(self.s.search(query, extra_tags=tags, latest=True))
+            self.assertFalse(self.s.search("公园 春天 燕子 灰鹭", extra_tags=tags))
+            self.assertFalse(self.s.search('“计划 春天” 燕子', extra_tags=tags))
+            self.assertFalse(self.s.search("公园 燕子 " + c.record_id[:8], extra_tags=tags))
+
     def test_later_revisions_follow_join_and_survive_undo(self):
         a, b, c = self.a, self.b, self.c
         b2 = self.make("周六第二次记录", b)

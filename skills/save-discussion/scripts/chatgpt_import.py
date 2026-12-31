@@ -10,7 +10,7 @@ from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from check_context import Refused, VERSION, _inspect, locate, codex_home
-from library import candidates, load, import_record, EXTERNAL
+from library import candidates, check_root, load, import_record, EXTERNAL
 from revisions import exclusive, history
 
 BASE = "https://chatgpt.com/c/"
@@ -34,7 +34,7 @@ def target(home, thread):
     if name.startswith("《") and name.endswith("》"):
         name = name[1:-1]
     require(name and len(name) <= 100 and not re.search(r"[\r\n]", name))
-    return name
+    return name, session.checkpoint
 
 
 def snapshot(source, ids):
@@ -42,7 +42,7 @@ def snapshot(source, ids):
 
 
 def import_selected(root, selection, *, thread_id, title, pages, body, tags, gaps, answers,
-                    has_gap=None, visible_sha256=None):
+                    has_gap=None, visible_sha256=None, confirm_request=None):
     """Import host-prepared material after explicit selection. No local session credentials."""
     source = BASE + canonical(thread_id)
     require(selection == source or (selection == title and "://" not in title),
@@ -75,11 +75,14 @@ def import_selected(root, selection, *, thread_id, title, pages, body, tags, gap
             f"{answers} 回合有可见答复。外部导入，未独立核验原文。\n\n{gaps.strip()}\n\n"
             f"可见原文摘要 v1 / {visible_sha256 or '未提供'}\n"
             f"来源快照 {len(ids)} / {stamp}\n")
-    paths, skipped = candidates(root)
-    require(not skipped and root.is_dir(), "请先核对本机资料库路径与可读性。")
+    # Validate the local directory before creating a lock. Enumerate only under that lock.
+    try:
+        check_root(root)
+    except FileNotFoundError:
+        raise Refused("请先核对本机资料库路径与可读性。") from None
     with exclusive(root, "chatgpt-" + thread_id):
         paths, skipped = candidates(root)
-        require(not skipped)
+        require(not skipped, "请先核对本机资料库路径与可读性。")
         matches = [key for key, path in paths if load(key, path, header_only=True).source == source]
         parent = None
         if matches:
@@ -115,12 +118,14 @@ def import_selected(root, selection, *, thread_id, title, pages, body, tags, gap
                     detail = "两次可见原文摘要不同，请核对原对话和已存版本。"
                 if confirmed_gap and parent.coverage != "partial":
                     detail += "本轮报告了内容缺口，旧记录的核对状态保持不变。"
+                if confirm_request is not None:
+                    confirm_request()
                 return dict(receipt(parent, "已有记录"), comparison=comparison,
                             notice="未检测到新增回合，未写入新版本。" + detail)
             title = parent.title
         doc = import_record(root, title=title, kind="混合", tags=tags, body=note,
                             source=source, date="", fingerprint=stamp, parent=parent,
-                            confirmed_gap=confirmed_gap)
+                            confirmed_gap=confirmed_gap, confirm_request=confirm_request)
         return receipt(doc, "续存" if parent else "新增")
 
 
@@ -133,7 +138,8 @@ def receipt(doc, status):
 def main():
     require(sys.argv[1:] in (["--check", VERSION], ["--save", VERSION]), "请检查调用参数和版本。")
     home = codex_home().resolve()
-    selection = target(home, os.environ.get("CODEX_THREAD_ID", ""))
+    thread = os.environ.get("CODEX_THREAD_ID", "")
+    selection, checkpoint = target(home, thread)
     with (home/"config.toml").open("rb") as stream:
         server = tomllib.load(stream)["mcp_servers"]["discussion_archive"]
     args = server["args"]
@@ -148,8 +154,14 @@ def main():
     data = json.load(sys.stdin)
     required = {"thread_id", "title", "pages", "body", "tags", "gaps", "answers"}
     require(isinstance(data, dict) and required <= data.keys() <= required | {"has_gap", "visible_sha256"})
-    require(selection == target(home, os.environ["CODEX_THREAD_ID"]))
-    return import_selected(root, selection, **data)
+
+    def confirm_request():
+        # The same URL may be requested again in a later turn. Bind this import to the original request.
+        require((selection, checkpoint) == target(home, thread),
+                "本轮指定的对话或请求已变化，未继续导入。")
+
+    confirm_request()
+    return import_selected(root, selection, confirm_request=confirm_request, **data)
 
 
 if __name__ == "__main__":

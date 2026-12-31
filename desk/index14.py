@@ -94,7 +94,7 @@ class Projection:
         except Exception:
             self.db.close()
             raise
-        self.names = set()
+        self.names = None
 
     def close(self):
         self.db.close()
@@ -107,6 +107,7 @@ class Projection:
 
     def read(self, paths):
         self._check()
+        self.names = set()
         known = {p.relative_to(self.root).as_posix(): p for p in paths}
         for name, payload, digest in self.db.execute(
                 "SELECT name,data,digest FROM records WHERE space=?", (self.space,)):
@@ -123,8 +124,11 @@ class Projection:
 
     def update(self, cache, changed):
         self._check()
-        if not self.names and not changed:
-            return
+        # Enabling the cache on an already open shelf bypasses read(). Retire
+        # records deleted while the cache was unavailable, even for an empty shelf.
+        if self.names is None:
+            self.names = {name for name, in self.db.execute(
+                "SELECT name FROM records WHERE space=?", (self.space,))}
         names = {p.relative_to(self.root).as_posix() for p in cache}
         stale = self.names - names
         if not stale and not changed:
@@ -147,4 +151,4 @@ class Projection:
         self._check()
         with self.db:
             self.db.execute("DELETE FROM records WHERE space=?", (self.space,))
-        self.names.clear()
+        self.names = set()

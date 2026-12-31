@@ -1,12 +1,13 @@
 """Explicit desktop actions for recyclable Markdown batches."""
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
+from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QPushButton,
                                QListWidget, QListWidgetItem, QPlainTextEdit)
 from check_context import Refused
 from desk import trash
 from desk.editor import tell
 from desk.theme import palette
 from desk.shelf import Stale
+from desk.widgets import label
 
 ERRORS = (OSError, ValueError, Refused, Stale, KeyError, TypeError, RecursionError, OverflowError)
 
@@ -75,7 +76,9 @@ def panel(w, title, subtitle):
     layout = QVBoxLayout(dialog)
     layout.setContentsMargins(20, 20, 20, 20)
     layout.setSpacing(12)
-    layout.addWidget(QLabel(subtitle))
+    prompt = label(subtitle)
+    prompt.setWordWrap(True)
+    layout.addWidget(prompt)
     items = QListWidget()
     colors = palette(w.dark)
     items.setStyleSheet(f"""
@@ -99,8 +102,16 @@ def panel(w, title, subtitle):
 def batch(w):
     if w.demo:
         return
-    dialog, items, buttons = panel(w, "批量删除", "勾选要移入回收站的主题，包含各自的全部版本。")
-    groups = [tuple(w.shelf.groups[d.topic_id]) for d in w.matches if d.topic_id not in w.shelf.broken]
+    if w.shelf.view.issues:
+        tell(w, "无法批量删除", "请先核对合并清单，未移入回收站。")
+        return
+    groups = [tuple(w.shelf.groups[d.topic_id]) for d in w.matches
+              if d.topic_id not in w.shelf.broken and not w.shelf.view.linked(d.topic_id)]
+    prompt = "勾选要移入回收站的主题，包含各自的全部版本。"
+    excluded = len(w.matches) - len(groups)
+    if excluded:
+        prompt += f"已排除 {excluded} 个已合并、已关联或版本异常的主题，请先撤销关联或核对版本。"
+    dialog, items, buttons = panel(w, "批量删除", prompt)
     for chain in groups:
         d = chain[-1]
         item = QListWidgetItem(f"{d.title}  ·  {len(chain)} 版  ·  {d.path.relative_to(w.shelf.root)}", items)
@@ -122,6 +133,7 @@ def batch(w):
     action.clicked.connect(lambda: dialog.accept() if remove(w, selected()) else None)
     update()
     dialog.exec()
+    dialog.deleteLater()
 
 
 def forget_purged(w, rows):
@@ -199,3 +211,4 @@ def manage(w):
     purge.clicked.connect(lambda: apply(True))
     reload()
     dialog.exec()
+    dialog.deleteLater()

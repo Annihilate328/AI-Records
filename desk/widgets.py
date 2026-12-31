@@ -3,14 +3,13 @@ from __future__ import annotations
 
 from pathlib import Path
 import os
-from html import escape
 
-from PySide6.QtCore import QAbstractListModel, QModelIndex, Qt, QByteArray, QRect, QSize, QUrl, QBuffer, QIODevice
+from PySide6.QtCore import QAbstractListModel, Qt, QByteArray, QRect, QSize, QBuffer, QIODevice
 from PySide6.QtGui import (QColor, QFont, QFontMetrics, QIcon, QImage, QImageReader,
-                           QPainter, QPixmap, QTextDocument, QTextCursor, QTextCharFormat)
+                           QPainter, QPixmap, QTextDocument, QTextCursor)
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListView, QPushButton, QSizePolicy,
-                               QStyledItemDelegate, QStyle, QTextBrowser, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QListView, QPushButton,
+                               QStyledItemDelegate, QStyle, QTextBrowser, QVBoxLayout)
 
 from check_context import regular, Refused
 from desk import formatting as fmt
@@ -29,19 +28,16 @@ ICONS = {
 "time":"M3 11A9 9 0 1 1 5 18M3 5V11H9M12 7V12L16 14",
 "add":"M5 12H19M12 5V19","more":"M4 12h1M11 12h1M18 12h1",
 "tag":"M4 4H12L21 13L13 21L4 12ZM9 8A1 1 0 1 1 7 8A1 1 0 1 1 9 8",
-"hash":"M10 3L6 21M17 3L13 21M4 9H21M3 15H20",
 "search":"M16 16L21 21M18 10.5A7.5 7.5 0 1 1 3 10.5A7.5 7.5 0 1 1 18 10.5",
 "refresh":"M4 11A8 8 0 0 1 18 7L20 10M20 5V10H15M20 13A8 8 0 0 1 6 17L4 14M4 19V14H9",
 "alert":"M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M12 8V12M12 16h.1",
 "copy":"M8 8H20V21H8ZM15 5V3H3V15H5",
 "edit":"M4 15L16 3L21 8L9 20L3 21ZM13 6L18 11M14 21H21",
-"compare":"M8 3L4 7L8 11M4 7H20M16 13L20 17L16 21M20 17H4",
 "done":"M4 12A8 8 0 1 0 13 4M4 7L8 11L17 2",
 "layers":"M12 3L22 8L12 13L2 8ZM2 12L12 17L22 12M2 16L12 21L22 16",
 "note":"M5 3H14L19 8V21H5ZM14 3V9H19M9 13H15M9 17H14",
-"left":"M9 6L3 12L9 18M3 12H21",
 "chat":"M5 17L3 21L9 19H16Q21 19 21 14V9Q21 4 16 4H8Q3 4 3 9V14Q3 16 5 17M8 10H16M8 14H12",
-"moon":"M20 15A9 9 0 0 1 8 4A9 9 0 1 0 20 15Z","menu":"M4 6H20M4 12H20M4 18H20",
+"menu":"M4 6H20M4 12H20M4 18H20",
 }
 
 
@@ -116,7 +112,7 @@ QFrame {border:0px;}
 #brand {font-size:19px;font-weight:700;}
 #heading {font-size:25px;font-weight:650;}
 #subhead {font-size:17px;font-weight:600;}
-#meta,#tip,#category {font-size:12px;color:@muted;}
+#meta,#category {font-size:12px;color:@muted;}
 #category {font-weight:600;padding:5px 8px 2px 8px;}
 #alert {background:@active;color:@accent;padding:7px 12px;border-radius:6px;font-size:13px;}
 #homeCanvas,#homeHeading {background:@rail;}
@@ -204,12 +200,12 @@ class NoteRows(QAbstractListModel):
         self.preview = None
         self.endResetModel()
 
-    def rowCount(self, parent=QModelIndex()):
-        return 0 if parent.isValid() else len(self.rows)
+    def rowCount(self, parent=None):
+        return 0 if parent is not None and parent.isValid() else len(self.rows)
 
     def data(self, index, role):
         if not index.isValid() or index.row() >= len(self.rows):
-            return
+            return None
         hit = self.rows[index.row()]
         if role == Qt.UserRole:
             return hit.record_id
@@ -227,6 +223,7 @@ class NoteRows(QAbstractListModel):
                 version = hit_label(d,latest,view.number) if d.record_id == hit.record_id else version+" · 历史"
             return (view.title(d), self.shelf.summary(d) or d.path.name, d.kind, version,
                     d.date.strftime("%Y.%m.%d"), view.owner(d.topic_id) in self.favorites)
+        return None
 
 
 class NoteList(QListView):
@@ -240,9 +237,6 @@ class NoteList(QListView):
 
     def currentItem(self):
         return self.currentIndex()
-
-    def currentRow(self):
-        return self.currentIndex().row()
 
     def item(self, row):
         return self.model().index(row)
@@ -263,7 +257,7 @@ class ListDelegate(QStyledItemDelegate):
         super().__init__(parent)
         self.dark = False
 
-    def sizeHint(self, option, index):
+    def sizeHint(self, _option, _index):
         return QSize(200,98)
 
     def paint(self, painter, option, index):

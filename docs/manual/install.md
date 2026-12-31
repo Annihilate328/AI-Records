@@ -6,7 +6,7 @@
 
 ## 独立练习入口
 
-下载[独立练习版](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-Practice-v1.6.6.exe) `AI-Records-Practice-v1.6.6.exe`，请保留文件名，在资料库之外的可写文件夹中运行。练习程序会在同级「练习空间」中建立「练习设置」和「练习资料库」，不读取正式程序上次选择的库。该入口禁用切库和安装 Codex 组件，适合用虚构数据验证下列操作。
+下载[独立练习版](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-Practice-v1.6.7.exe) `AI-Records-Practice-v1.6.7.exe`，请保留文件名，在资料库之外的可写文件夹中运行。练习程序会在同级「练习空间」中建立「练习设置」和「练习资料库」，不读取正式程序上次选择的库。该入口禁用切库和安装 Codex 组件，适合用虚构数据验证下列操作。
 
 1. 初次打开应有《通勤阅读计划》和《第二周阅读进展》。主标题上点右键，选择「合并记录…」，勾选第二条。两条记录的区别是每次复述的数量和表述。
 2. 先选「阶段记录」确认合并。主列表应变成一行。在版本菜单选择「阶段 1」，检查原结论仍为 V1。
@@ -16,18 +16,18 @@
 
 ## 1. 选对下载文件
 
-打开 [V1.6.6 发行页](https://github.com/Annihilate328/AI-Records/releases/tag/v1.6.6)，展开 Assets，按下表选择文件。第一次使用推荐[下载 Windows 安装器](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-Setup-v1.6.6-Windows-x64.exe)。旧版升级请先备份资料库并关闭程序。
+打开 [V1.6.7 发行页](https://github.com/Annihilate328/AI-Records/releases/tag/v1.6.7)，展开 Assets，按下表选择文件。第一次使用推荐[下载 Windows 安装器](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-Setup-v1.6.7-Windows-x64.exe)。旧版升级请先备份资料库并关闭程序。
 
 | 文件名特征 | 适用情况 | 下载后做什么 |
 | --- | --- | --- |
-| `Setup` 和 `Windows-x64.exe` | 个人电脑长期使用，或修复安装 | 运行安装器，保留以后修复用的副本 |
-| `Desktop` 和 `Windows-x64.exe` | 只需要独立可执行文件 | 放在专用程序目录后双击。偏好和索引仍可能在本机保存 |
-| `Windows-x64.zip` | 同时需要安装器、独立程序、手册、图例与示例 | 全部解压到库外。在解压目录中用安装器或打开 `AI知识库.exe`，二选一 |
-| `Manual` 和 `zh-CN.pdf` | 只读手册或打印 | 用 PDF 阅读器打开，点击目录或使用书签 |
-| `source.zip` | 看源码、自行构建 | 参照[构建说明](../desktop.md)。GitHub 自动生成的 Source code 也只含源码 |
-| `SHA256SUMS.txt` | 核对文件是否与本版发布件相同 | 和要验证的文件放在同一目录 |
+| [`Setup` 和 `Windows-x64.exe`](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-Setup-v1.6.7-Windows-x64.exe) | 个人电脑长期使用，或修复安装 | 运行安装器，保留以后修复用的副本 |
+| [`Desktop` 和 `Windows-x64.exe`](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-Desktop-v1.6.7-Windows-x64.exe) | 只需要独立可执行文件 | 放在专用程序目录后双击。偏好和索引仍可能在本机保存 |
+| [`Windows-x64.zip`](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-v1.6.7-Windows-x64.zip) | 同时需要安装器、独立程序、手册、图例与示例 | 全部解压到库外。在解压目录中用安装器或打开 `AI知识库.exe`，二选一 |
+| [`Manual` 和 `zh-CN.pdf`](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-Manual-v1.6.7-zh-CN.pdf) | 只读手册或打印 | 用 PDF 阅读器打开，点击目录或使用书签 |
+| [`source.zip`](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-v1.6.7-source.zip) | 看源码、自行构建 | 参照[构建说明](../desktop.md)。GitHub 自动生成的 Source code 也只含源码 |
+| [`SHA256SUMS.txt`](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/SHA256SUMS.txt) | 核对文件是否与本版发布件相同 | 和要验证的文件放在同一目录 |
 
-**文件版本如何查**　在文件资源管理器右键主程序，选「属性 → 详细信息」。本版文件版本应为 `1.6.6.0`。启动后也可点右上角「… → 关于 AI Records」查看程序版本、当前资料库和检索方式。Codex 组件使用独立协议版本。
+**文件版本如何查**　在文件资源管理器右键主程序，选「属性 → 详细信息」。本版文件版本应为 `1.6.7.0`。启动后也可点右上角「… → 关于 AI Records」查看程序版本、当前资料库和检索方式。随包 Codex 手动组件的协议版本仍为 `1.5.0`。
 
 ## 2. 核对下载文件
 
@@ -38,7 +38,7 @@
 3. 一次复制整个代码块。需要核验其他附件时，只改第一行的文件名。
 
 ```powershell
-$file = "AI-Records-Setup-v1.6.6-Windows-x64.exe"
+$file = "AI-Records-Setup-v1.6.7-Windows-x64.exe"
 $rows = @(Get-Content -LiteralPath .\SHA256SUMS.txt |
     Where-Object { $_.EndsWith("  " + $file) })
 if ($rows.Count -ne 1) { throw "未找到唯一的同名校验项" }
@@ -48,7 +48,7 @@ $actual -eq ($rows[0] -split "  ", 2)[0]
 
 返回 `True` 表示一致。返回 `False`、找不到条目或读不到文件时先暂停。确认目录、版本、文件名、下载是否完成，重新从同一发行页取回需要的文件。不要为了运行安装程序而关闭系统保护。
 
-## 3. 规划两个位置
+## 3. 规划程序、资料库与备份位置
 
 | 位置 | 放什么 | 示例 |
 | --- | --- | --- |
@@ -66,7 +66,7 @@ $actual -eq ($rows[0] -split "  ", 2)[0]
 4. 第一次打开时在「资料库位置」选择已有目录，或直接填入要创建的完整本机路径。目录不存在时点「创建并开始」，已有目录时点「打开资料库」。
 5. 如果之前使用过软件，可能直接回到上一次的库。按 `Ctrl + O` 选择正确的文件夹。已有资料按原文件夹打开即可，不必逐条重新导入。
 
-![安装器中的程序位置和快捷方式](images/installer.png)
+![安装位置与快捷方式。图为 V1.6.5 示例，本版安装器显示 V1.6.7](images/installer.png)
 
 ![首次打开时选择资料库](images/first-run.png)
 
@@ -81,7 +81,9 @@ $actual -eq ($rows[0] -split "  ", 2)[0]
 
 ## 6. 原地升级、修复和卸载
 
-**从 V1.6.5 或 V1.6.5-r1 升级**　先按第 5 章完成一次备份，记下资料库路径，保存编辑内容并退出。如果使用安装版，运行 V1.6.6 Setup，检查目录与旧版一致、快捷方式选择符合预期后点「升级或修复」。主程序和卸载器会一起更新。此流程同样覆盖已验证的 V1.6.4 和 V1.6.3 原版安装。
+**从 V1.6.6 或更早的安装版升级**　先保存编辑内容，记下资料库路径，按[第 5 章](library.md)备份并退出程序。运行 V1.6.7 安装器，核对原安装目录和快捷方式后点「升级或修复」。安装器会核对主程序和卸载器，支持识别 V1.6.2 至 V1.6.6 的原版组合，包括 V1.6.5-r1。
+
+**核对旧资料**　打开原资料库，核对历史版本、合并关系和回收站。原有 Markdown 无需重新导入。使用 Codex 时，还要在原管理入口更新[配套组件](codex.md#维护与卸载)。仅升级桌面程序不会更新已安装的技能。
 
 **独立 EXE 用户**　退出程序，将新文件放进一个独立的应用目录。确认文件版本，更新自己创建的快捷方式，打开原资料库。不要用免安装 EXE 覆盖安装版目录中的主程序，配套卸载器会检查程序是否匹配。
 

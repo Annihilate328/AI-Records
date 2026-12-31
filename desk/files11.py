@@ -13,7 +13,7 @@ from uuid import uuid4
 import yaml
 
 from check_context import Refused, regular
-from library import Document, MAX_BYTES, NAME, VERSION_FILE, load, has_record_header
+from library import Document, MAX_BYTES, NAME, VERSION_FILE, has_record_header, parse
 from desk import portable
 
 LOCAL = "本地笔记"
@@ -235,7 +235,8 @@ def _plain(root, path, text, digest, mtime):
     return doc
 
 
-def read_text(root: Path, path: Path):
+def read_bytes(root: Path, path: Path):
+    """Return one checked snapshot, preserving the BOM and line endings for backups."""
     _folder(root, path.parent)
     _component(path.name)
     if path.suffix.lower() != ".md":
@@ -249,27 +250,33 @@ def read_text(root: Path, path: Path):
         blob = stream.read(MAX_BYTES + 1)
     after = regular(path)
     if (not os.path.samestat(before, after) or before.st_mtime_ns != after.st_mtime_ns
-            or len(blob) != before.st_size or len(blob) > MAX_BYTES):
+            or after.st_size != before.st_size or len(blob) != before.st_size):
         raise Refused("文件在读取时已变化。")
+    return blob, before.st_mtime
+
+
+def _decode(blob):
     text = blob.decode("utf-8-sig")
     if "\0" in text:
         raise ValueError("不支持含空字符的文件。")
-    digest = sha256(blob).hexdigest()
-    return text, digest, before.st_mtime
+    return text
+
+
+def read_text(root: Path, path: Path):
+    blob, mtime = read_bytes(root, path)
+    return _decode(blob), sha256(blob).hexdigest(), mtime
 
 
 def read(root: Path, path: Path) -> Document:
-    text, digest, mtime = read_text(root, path)
+    blob, mtime = read_bytes(root, path)
+    text = _decode(blob)
     # A damaged or renamed archive must not silently become an editable plain note.
     if VERSION_FILE.search(path.name) or has_record_header(text):
         match = NAME.fullmatch(path.name)
         if not match:
             raise ValueError("归档文件名不符合原格式。")
-        doc = load(match[1], path)
-        if doc.digest != digest:
-            raise Refused("归档在读取时已变化。")
-        return doc
-    return _plain(root, path, text, digest, mtime)
+        return parse(match[1], path, blob)
+    return _plain(root, path, text, sha256(blob).hexdigest(), mtime)
 
 
 def _name(title):
@@ -309,9 +316,10 @@ def _exclusive(path: Path):
 
 def _publish(root, path, data, verify=None):
     digest = sha256(data).hexdigest()
-    if has_record_header(data.decode()):
+    text = data.decode()
+    if has_record_header(text):
         raise ValueError("正文包含保留的归档头，无法作为普通笔记保存。")
-    _plain(root, path, data.decode(), digest, 0)
+    _plain(root, path, text, digest, 0)
     folder = _folder(root, path.parent)
     part = path.with_name(f".desk-{uuid4().hex}.part")
     with _exclusive(part) as stream:

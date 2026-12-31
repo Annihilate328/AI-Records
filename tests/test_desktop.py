@@ -20,7 +20,7 @@ from desk import exports, files11, formatting as fmt
 from desk.editor import Editor
 from desk.preferences import Preferences
 from desk.shelf import Shelf, Stale
-from desk.window import Window, SAMPLES
+from desk.window import Window
 
 
 class DesktopTests(unittest.TestCase):

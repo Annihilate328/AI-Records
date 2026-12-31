@@ -47,7 +47,7 @@ def measure(root, cache, n):
         for term, expected in (("学习日志 00012", 1), ("回忆三个要点", n), ("复盘", n)):
             samples = []
             for _ in range(5):
-                rows, ms = timed(lambda: shelf.search(term))
+                rows, ms = timed(lambda term=term: shelf.search(term))
                 assert len(rows)==expected, (term, len(rows))
                 samples.append(ms)
             results[term] = median(samples)
@@ -59,10 +59,9 @@ def measure(root, cache, n):
             change, elapsed = timed(lambda: shelf.refresh(automatic=True))
             assert change == (1, 0) and len(shelf.search("新增验证项")) == 1
             updates.append(elapsed)
-        output = dict(files=n, index_build_ms=build, cache_open_ms=times, cache_open_median_ms=median(times),
-                      search_median_ms=results, single_refresh_ms=updates,
-                      single_refresh_median_ms=median(updates), fts=shelf.fts)
-    return output
+        return dict(files=n, index_build_ms=build, cache_open_ms=times, cache_open_median_ms=median(times),
+                    search_median_ms=results, single_refresh_ms=updates,
+                    single_refresh_median_ms=median(updates), fts=shelf.fts)
 
 
 def measure_window(root, cache, n, app):

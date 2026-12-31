@@ -58,14 +58,14 @@ def run(app, output):
                 datetime(2026, month, 15, tzinfo=timezone.utc).astimezone(zone).utcoffset()
                 == timedelta(hours=hours)
                 for zone in (bundled, ZoneInfo(key))
-                for month, hours in zip((1, 7), expected)
+                for month, hours in zip((1, 7), expected, strict=True)
             ))
         with tempfile.TemporaryDirectory(prefix="ai-desk-") as temp:
             root = Path(temp)/"notes"
             shutil.copytree(SAMPLES,root)
             from desk.welcome import Welcome
-            from desk.integration import resources
-            check("integration payload",len(list(resources()))>=16)
+            from desk.integration import BUNDLE, resources
+            check("integration payload",all((BUNDLE/rel).is_file() for rel in resources()))
             wizard=Welcome(Path("C:/Documents/AI Records"))
             wizard.setAttribute(Qt.WA_DontShowOnScreen)
             wizard.show()
@@ -99,7 +99,7 @@ def run(app, output):
                 app.processEvents()
             rects = [w.nav.itemAt(i).widget().geometry() for i in range(w.nav.count())
                      if w.nav.itemAt(i).widget()]
-            check("compact navigation",len(rects)==5 and all(a.bottom()<b.top() for a,b in zip(rects,rects[1:])))
+            check("compact navigation",len(rects)==5 and all(a.bottom()<b.top() for a,b in zip(rects,rects[1:],strict=False)))
             check("unified panel",w.filter_panel.isVisible() and w.folder.isVisible() and
                   w.filter_panel.scroll.horizontalScrollBar().maximum()==0)
             grab(w,"filter-compact")
@@ -237,14 +237,14 @@ def run(app, output):
                 w.copy=LocalApp.cb.setText
                 w.prefs.set("ar_explained",True)
                 recv.arm()
-                check("fresh prompt",recv.key in LocalApp.cb.msg and recv.banner.isVisible())
+                check("fresh prompt",recv.key in LocalApp.cb.msg and recv.banner.isVisible() and LocalApp.cb.listener==recv.changed)
                 msg=packet.replace(request,recv.key)
                 LocalApp.cb.setText(msg.replace(transfer.END,""))
                 recv.read()
                 check("reject partial",recv.key and not w.shelf.docs)
                 LocalApp.cb.setText(msg)
                 recv.read()
-                check("real receiver import",not recv.key and len(w.shelf.docs)==1)
+                check("real receiver import",not recv.key and len(w.shelf.docs)==1 and LocalApp.cb.listener is None)
                 w.show_home()
                 recv.view.click()
                 check("receipt returns to record",not w.on_home and w.pane.doc is not None)
@@ -258,7 +258,7 @@ def run(app, output):
                 p.archive_more.click()
                 check("one-shot target",recv.target.record_id==seed.record_id
                       and recv.key in LocalApp.cb.msg and seed.record_id not in LocalApp.cb.msg)
-                changed = packet.replace(request,recv.key).replace("通勤阅读计划","第二周 · 调整节奏").replace("20 分钟","25 分钟")
+                changed = packet.replace(request,recv.key).replace("通勤阅读计划","第二周 · 调整节奏").replace("20 分钟","25 分钟").replace("15 分钟","20 分钟")
                 LocalApp.cb.setText(changed)
                 recv.read()
                 check("renamed revision",p.doc.version==2 and p.doc.title==seed.title
@@ -272,7 +272,7 @@ def run(app, output):
                 recv.read()
                 check("repeat renamed",len(w.shelf.docs)==2 and not recv.key)
                 recv.dismiss()
-                other=portable.save(w.shelf,portable.parse(sample16.replace("通勤阅读计划","周三阅读补充").replace("20 分钟","12 分钟")))
+                other=portable.save(w.shelf,portable.parse(sample16.replace("通勤阅读计划","周三阅读补充").replace("20 分钟","12 分钟").replace("15 分钟","7 分钟")))
                 w.refresh()
                 w.locate(w.shelf.groups[seed.topic_id][-1])
                 join = conversation.JoinDialog(w,p.doc)
@@ -334,12 +334,15 @@ def run(app, output):
             again.populate("\x60\x60\x60markdown\n"+sample+"\n\x60\x60\x60")
             check("AI response wrapper",again.draft.structured)
             check("duplicate",len(again.copies)==1 and again.confirm.text()=="打开已有记录")
-            again.raw.setPlainText(sample.replace("20 分钟","22 分钟"))
+            again.raw.setPlainText(sample.replace("20 分钟","22 分钟").replace("15 分钟","17 分钟"))
             again.render()
             check("explicit parent",again.relation.count()==2 and again.relation.currentIndex()==-1 and not again.confirm.isEnabled())
             again.setAttribute(Qt.WA_DontShowOnScreen)
             again.show()
             check("simple preview",again.raw_frame.isHidden() and again.decision.isVisible())
+            check("single decision",again.relation.isHidden() and again.independent.isVisible()
+                  and again.continue_button.isVisible())
+            grab(again,"import-decision")
             again.continue_button.click()
             again.raw.appendPlainText("复核阅读时长。")
             again.render()

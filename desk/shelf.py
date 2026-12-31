@@ -9,11 +9,12 @@ import re
 import sqlite3
 
 from check_context import Refused, regular
-from library import Document, VERSION_FILE, display, normalize
+from library import VERSION_FILE, display, normalize
 from desk import changes, files11, index14, reading
 
-LOCAL = "本地笔记"
+LOCAL = files11.LOCAL
 _PHRASE = re.compile(r'"([^"]+)"|“([^”]+)”')
+_PREFIX = re.compile("[a-f0-9]{8,32}")
 
 
 def search_terms(query):
@@ -194,7 +195,7 @@ class Shelf:
             try:
                 stamp = fingerprint(path, snapshots[path])
                 old = self.cache.get(path)
-                if not force and old and stamp == old[0] and not (automatic and hints and path in hints):
+                if not force and old and stamp == old[0] and not (hints and path in hints):
                     cache[path] = old
                     continue
                 if path in warm and stamp == warm[path][0][0]:
@@ -223,7 +224,11 @@ class Shelf:
                     errors.append(f"{path.name}　格式、权限或内容异常")
                     suspects.add(broken_family(path))
                 else:
-                    cache[path], changed[path] = parsed
+                    cache[path], text = parsed
+                    # A delayed notification can describe an already indexed write.
+                    # Re-read hinted bytes, but don't rebuild an identical index row.
+                    if force or cache[path] != self.cache.get(path):
+                        changed[path] = text
         if len(pending_paths) >= 64:
             with ThreadPoolExecutor(max_workers=8) as workers:
                 consume(workers.map(parse, pending_paths, buffersize=16))
@@ -310,11 +315,9 @@ class Shelf:
     def events(self, topic):
         if not local(self.groups[topic][0]) or self.groups[topic][-1].portable:
             return reading.timeline(self.family(topic))
-        events = []
-        for d in self.family(topic):
-            events.append(dict(version=d.version, record_id=d.record_id, stage=d.mode,
-                               text=d.change or self.summary(d) or d.title, reason=""))
-        return events
+        return [dict(version=d.version, record_id=d.record_id, stage=d.mode,
+                     text=d.change or self.summary(d) or d.title, reason="")
+                for d in self.family(topic)]
 
     def matching(self, words):
         if not words:
@@ -327,26 +330,22 @@ class Shelf:
             else:
                 clause = "instr(content,?)>0"
                 params.append(term)
-            if re.fullmatch("[a-f0-9]{8,32}", term):
+            if _PREFIX.fullmatch(term):
                 clause = "(" + clause + " OR id LIKE ?)"
                 params.append(term+"%")
             condition.append(clause)
         return {row[0] for row in self.conn.execute(
             "SELECT id FROM notes WHERE "+" AND ".join(condition), params)}
 
-    def _phrases_match(self, doc, phrases, extra_tags):
+    def _matches_revision(self, doc, terms):
         # The search index joins title, tags, change and body with spaces.
         # A quoted phrase must not straddle two of those independent fields.
         fields = [normalize(v) for v in (doc.title, *doc.tags, doc.change)]
-        fields = [v for v in fields if v]
-        start = len(" ".join(fields)) + 1
-        fields.extend(normalize(t) for t in extra_tags.get(doc.topic_id, ()))
-        owner = self.view.owner(doc.topic_id)
-        if owner != doc.topic_id:
-            fields.append(normalize(self.groups[owner][-1].title))
-        remaining = [t for t in phrases if not any(t in field for field in fields)]
+        remaining = [t for t in terms if not any(t in field for field in fields)
+                     and not (_PREFIX.fullmatch(t) and doc.record_id.startswith(t))]
         if not remaining:
             return True
+        start = len(" ".join(filter(None, fields))) + 1
         row = self.conn.execute("SELECT content FROM notes WHERE id=?", (doc.record_id,)).fetchone()
         return bool(row and all(row[0].find(t, start) >= 0 for t in remaining))
 
@@ -356,59 +355,41 @@ class Shelf:
         selected = frozenset(filters) | {mode}
         kinds = selected.intersection(("教程", "讨论", "混合", "笔记"))
         words = search_terms(q)
-        phrases = [word for word in words if " " in word]
+        has_phrase = any(" " in word for word in words)
         matches = self.matching(words)
         if topics is not None:
             topics = self.view.owners(topics)
         extra_tags = extra_tags or {}
         if extra_tags and self.view._snapshot:
-            extra_tags = {k:self.view.labels(extra_tags,k) for k in self.groups}
-        if matches is not None:
-            # Extra tags apply to a topic, other keywords still have to match
-            # a single revision (never combine the text of several revisions).
-            for key, labels in extra_tags.items():
-                if key not in self.groups or not labels:
-                    continue
-                labels = [normalize(label) for label in labels]
-                missing = [word for word in words if not any(word in label for label in labels)]
-                if len(missing) == len(words):
-                    continue
-                for item in self.groups[key]:
-                    if not missing:
-                        matches.add(item.record_id)
-                        continue
-                    row = self.conn.execute("SELECT content FROM notes WHERE id=?", (item.record_id,)).fetchone()
-                    if row and all(word in row[0] or (re.fullmatch("[a-f0-9]{8,32}", word)
-                                                      and item.record_id.startswith(word)) for word in missing):
-                        matches.add(item.record_id)
-        # An alias is a title of the group, never evidence that two bodies
-        # contain all the words between them. Keep original text searchable.
-        if words:
-            for topic in self.groups:
-                main = self.view.owner(topic)
-                if main != topic:
-                    title = normalize(self.groups[main][-1].title)
-                    for item in self.groups[topic]:
-                        if item.record_id not in matches:
-                            row = self.conn.execute("SELECT content FROM notes WHERE id=?", (item.record_id,)).fetchone()
-                            if row and all(t in title or t in row[0] for t in words):
-                                matches.add(item.record_id)
+            extra_tags = {k: self.view.labels(extra_tags, k) for k in self.view.owners(extra_tags)}
         wanted = {normalize(t) for t in tags}
         hits = []
         pos = {k: i for i, k in enumerate(recent)} if recent is not None else {}
         for key, chain in self.groups.items():
-            if topics is not None and key not in topics and self.view.owner(key) not in topics:
+            owner = self.view.owner(key)
+            if topics is not None and owner not in topics:
                 continue
             if "多版本" in selected and self.view.number(self.view.latest(key)) < 2:
                 continue
+            # Group titles and added tags may satisfy part of a query together.
+            # All remaining words must occur in a single physical revision.
+            labels = extra_tags.get(owner, ())
+            remaining = words
+            if words and (labels or owner != key):
+                aliases = [normalize(t) for t in labels]
+                if owner != key:
+                    aliases.append(normalize(self.groups[owner][-1].title))
+                remaining = [t for t in words if not any(t in field for field in aliases)]
             versions = chain[-1:] if latest else chain
             candidates = (sorted(versions, key=lambda x:pos.get(x.record_id,len(pos)))
                           if recent is not None else reversed(versions))
             for d in candidates:
-                if matches is not None and d.record_id not in matches:
-                    continue
-                if phrases and not self._phrases_match(d, phrases, extra_tags):
-                    continue
+                if matches is not None:
+                    indexed = d.record_id in matches
+                    if not indexed and len(remaining) == len(words):
+                        continue
+                    if (has_phrase or not indexed) and not self._matches_revision(d, remaining):
+                        continue
                 if folder and not d.path.is_relative_to(self.root/folder):
                     continue
                 if "部分可核对" in selected and d.coverage != "partial":
@@ -422,9 +403,9 @@ class Shelf:
                     continue
                 if kinds and d.kind not in kinds:
                     continue
-                if wanted and not wanted.issubset(normalize(t) for t in (*d.tags, *extra_tags.get(key, ()))):
+                if wanted and not wanted.issubset(normalize(t) for t in (*d.tags, *labels)):
                     continue
-                if recent is not None and d.record_id not in recent:
+                if recent is not None and d.record_id not in pos:
                     continue
                 hits.append(d)
                 break

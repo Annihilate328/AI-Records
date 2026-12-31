@@ -9,23 +9,16 @@ from pathlib import Path
 
 from PySide6.QtCore import QThread,Signal
 from PySide6.QtWidgets import QDialog,QVBoxLayout,QPlainTextEdit
+from manage import V150, V166, component_files as resources
 from check_context import codex_home,regular,Refused
 from desk.editor import tell
+from desk.files11 import _local
 from desk.widgets import label,btn,box
 
 NAMES=("save-discussion","find-discussion")
 BUNDLE=Path(__file__).resolve().parents[1]
 if getattr(sys,"frozen",False):
     BUNDLE=BUNDLE/"integration"
-
-
-def resources():
-    for name in ["manage.py","skill_status.py","requirements.txt"]:
-        yield Path(name)
-    for name in NAMES:
-        for p in (BUNDLE/"skills"/name).rglob("*"):
-            if p.is_file() and p.suffix in (".py",".md",".yaml"):
-                yield p.relative_to(BUNDLE)
 
 
 def managed():
@@ -62,6 +55,8 @@ def interpreter():
 
 def inspect_setup(root):
     home=codex_home()
+    _local(home/"config.toml")
+    _check_parents(home/"config.toml")
     cfg=settings(home)
     folder=library(cfg)
     owned=bool(cfg) and cfg.get("command")==str(interpreter())
@@ -71,7 +66,14 @@ def inspect_setup(root):
     lines.append("Codex CLI    "+("已找到" if shutil.which("codex") else "未找到"))
     lines.append("Python    "+("已找到解释器入口" if shutil.which("python") else "未找到"))
     for name in NAMES:
-        lines.append("$"+name+"    "+("已找到文件" if (home/"skills"/name/"SKILL.md").is_file() else "未找到"))
+        path=home/"skills"/name/"SKILL.md"
+        try:
+            _check_parents(path)
+            regular(path)
+            state="已找到文件"
+        except (OSError,Refused):
+            state="未找到可用文件"
+        lines.append("$"+name+"    "+state)
     lines.append("MCP    "+("已禁用" if cfg.get("enabled") is False else
         "桌面版管理" if owned else "外部安装，请在原工程自检或卸载" if cfg else "未注册"))
     return "\n".join(lines),owned,folder,bool(cfg)
@@ -79,64 +81,77 @@ def inspect_setup(root):
 
 # Keep the existing Python environment and MCP command. Stage a new
 # complete bundle beside a verified previous one, never replace local edits.
-_PREVIOUS = {
-    "manage.py": "f2beaed80005f88dc49c940ec45ffa98b1c83122f3dd847b3d104429c4b864d4",
+_LEGACY = {
+    "f2beaed80005f88dc49c940ec45ffa98b1c83122f3dd847b3d104429c4b864d4": V150,
+    "a311ce0e3557a8f8a6e8670ef459dcccb71f9019f989d5d3e6cd19c5174de766": V166,
+}
+_SHARED = {
     "skill_status.py": "eaa5397604554e8334b3d8daa71db033bc0f5488e75be3d2f694b3c57bf9a7f7",
     "requirements.txt": "f723ddab27f620b594b6bd2e6e757c36b6f7f6e544c170285feab6698e01f6f2",
-    "skills/find-discussion/SKILL.md": "175c2d0e085775fcb14fa40ea564ad3ea9ee6e5a5b1527a51a31b52d7caa3497",
-    "skills/find-discussion/agents/openai.yaml": "e109f4eb6cd91154c2661868f009a847f3b13cf19221b269b041d186f9d6c967",
-    "skills/save-discussion/SKILL.md": "0b87d8c1a0e46edb011a33d3a1150367a5215b8a2376dfe0a541a608942372d8",
-    "skills/save-discussion/agents/openai.yaml": "3985bfdf4d92d6ba7b38e3cd3364206a1cfe9a7322a9e4ee5a7fc39dc5dda910",
-    "skills/save-discussion/scripts/archive.py": "7adc355ff3f98f78ace19aa09839f0ae0dc8aa8b33fb03a6abb7cb89672e1b1c",
-    "skills/save-discussion/scripts/associations.py": "57e37aecda513a51dd10b5ae5e11d63e49866ab874aebfc05c9c920f4a156a66",
-    "skills/save-discussion/scripts/chatgpt_import.py": "866abb5d77a3dfc4e92623c3176bb0838121526bd260490505461254db55efc5",
-    "skills/save-discussion/scripts/check_context.py": "8063c81b93938a93292dc5ea3a0a65cb21427db1591c522017d9a5724d595841",
-    "skills/save-discussion/scripts/library.py": "5dd13886c39beb416e78fc8b8c841f344776d6c3384b69af5112e4ad2a6cbe98",
-    "skills/save-discussion/scripts/revisions.py": "524072081144c525344938ff6ca7d223d2d2a2647cb4b2737bc7f3f9ba7a9ab9",
-    "skills/save-discussion/scripts/sections.py": "803c08c34dc3a77f1e535299ad82ba6450fe727a503c243baaa0207553bec405",
-    "skills/save-discussion/scripts/server.py": "2e650e9cbbee2bc3233dfbd107c6a2d9768da1ea61dd7fa3ab9fd5084c168255",
-    "skills/save-discussion/scripts/topics.py": "12297ebbb11073533c815efba2448e7ea3ad108d0798b628b70ecc5cc318ac27"
 }
 
 
-def payload_dir():
-    target = managed()
-    old = target/"manage.py"
-    if not old.exists():
-        return target
-    regular(old)
-    if sha256(old.read_bytes().replace(b"\r\n",b"\n")).hexdigest() != _PREVIOUS["manage.py"]:
-        return target
-    for rel, digest in _PREVIOUS.items():
-        file = target/rel
-        for folder in reversed(file.parents):
-            regular(folder,True)
-        regular(file)
-        if sha256(file.read_bytes().replace(b"\r\n",b"\n")).hexdigest() != digest:
-            raise ValueError("旧版本机集成有改动，请先核对："+rel)
-    return target/"component-166"
-
-
-def stage():
-    target=payload_dir()
-    for parent in reversed([target,*target.parents]):
-        if parent.exists():
+def _check_parents(file):
+    for parent in reversed(file.parents):
+        if os.path.lexists(parent):
             regular(parent,True)
-    target.mkdir(exist_ok=True,parents=True)
+
+
+def _legacy_bundle(folder):
+    manager = folder/"manage.py"
+    _check_parents(manager)
+    if not os.path.lexists(manager):
+        return None
+    def digest(file):
+        regular(file)
+        return sha256(file.read_bytes().replace(b"\r\n",b"\n")).hexdigest()
+    known = _LEGACY.get(digest(manager))
+    if known is None:
+        return None
+    expected = {f"skills/{name}/{rel}":value for name,files in known.items()
+                for rel,value in files.items()}
+    for rel,value in (_SHARED | expected).items():
+        file = folder/rel
+        _check_parents(file)
+        if digest(file) != value:
+            raise ValueError("旧版本机集成有改动，请先核对："+rel)
+    return known
+
+
+def stage(*, install=True):
+    """Probe/remove can only use an existing, verified bundle. Only install writes."""
+    target = managed()
+    legacy = _legacy_bundle(target)
+    if legacy:
+        current = target/"component-167"
+        previous = target/"component-166"
+        if legacy is V150 and os.path.lexists(previous):
+            if _legacy_bundle(previous) is not V166:
+                raise ValueError("旧版集成不完整或有改动，请核对。")
+            target = previous
+        if not install and not os.path.lexists(current):
+            return target
+        target = current
+    missing = []
     for rel in resources():
-        dst=target/rel
-        for p in reversed(dst.parents):
-            if p.exists():
-                regular(p,True)
-        dst.parent.mkdir(exist_ok=True,parents=True)
-        data=(BUNDLE/rel).read_bytes()
-        if dst.exists():
+        dst = target/rel
+        _check_parents(dst)
+        data = (BUNDLE/rel).read_bytes()
+        if os.path.lexists(dst):
             regular(dst)
             if dst.read_bytes()!=data:
                 raise ValueError("本机集成文件已修改，请核对："+str(rel))
+        elif install:
+            missing.append((dst,data))
         else:
-            with dst.open("xb") as f:
-                f.write(data)
+            raise ValueError("本机集成缺少组件，请先安装或修复："+str(rel))
+    # Check the entire bundle before filling gaps. Never replace existing files.
+    for dst,data in missing:
+        dst.parent.mkdir(exist_ok=True,parents=True)
+        _check_parents(dst)
+        with dst.open("xb") as f:
+            f.write(data)
+    return target
 
 
 class Worker(QThread):
@@ -159,22 +174,23 @@ class Worker(QThread):
                 raise ValueError("外部安装须在原工程中管理。")
             if self.action!="install" and not (owned and folder):
                 raise ValueError("没有可操作的本机集成。")
-            stage()
-            payload=payload_dir()
             python=interpreter()
             if self.action=="install":
                 if exists and folder!=self.root:
                     raise ValueError("现有资料库不同，请先核对，未更改注册。")
                 if not shutil.which("codex"):
                     raise ValueError("请安装 Codex CLI，重启程序再试。")
-                if not python.is_file():
-                    base=shutil.which("python")
-                    if not base:
-                        raise ValueError("请先安装 Python 3.14 并加入 PATH。")
+                need_python=not python.is_file()
+                if need_python and not (base:=shutil.which("python")):
+                    raise ValueError("请先安装 Python 3.14 并加入 PATH。")
+                payload=stage()
+                if need_python:
                     self.log.emit("正在建立专用 Python 环境…")
                     self.command(base,"-I","-m","venv",".venv")
                 self.log.emit("正在安装依赖，可能需要几分钟…")
                 self.command(python,"-I","-m","pip","install","-r",payload/"requirements.txt")
+            else:
+                payload=stage(install=False)
             cmd=[python,"-I","-B","-X","utf8",payload/"manage.py"]
             target=folder or self.root
             if self.action!="status":
@@ -206,7 +222,7 @@ class Integration(QDialog):
         self.log=QPlainTextEdit()
         self.log.setReadOnly(True)
         self.log.setMaximumBlockCount(120)
-        self.log.setPlaceholderText("文件存在不代表当前对话已加载。已由本程序安装的集成可以运行独立自检。")
+        self.log.setPlaceholderText("复制指令后请在本机 Codex 发送，保存位置以回执为准。\n独立自检只检查本机安装。当前会话能否调用技能、读取 ChatGPT 历史，请在 Codex 中核对。")
         col.addWidget(self.log,1)
         self.bar,row=box(True,space=9)
         self.install=btn("安装或修复",lambda:self.begin("install"),"mainAction")
@@ -227,7 +243,7 @@ class Integration(QDialog):
             self.probe.setEnabled(bool(owned and folder))
             self.remove.setEnabled(bool(owned and folder))
         except (OSError,KeyError,ValueError,Refused) as e:
-            self.status.setText("未能检查本机配置。"+str(e))
+            self.status.setText("桌面资料库    "+str(self.root)+"\n未能检查本机配置。"+str(e))
             for b in [self.install,self.probe,self.remove]:
                 b.setEnabled(False)
 

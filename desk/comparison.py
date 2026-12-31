@@ -26,15 +26,16 @@ class Section:
         return " / ".join(name for _, name in self.path)
 
 
-def sections(text):
-    """Return character offsets into the original text, including descendant headings.
+def line_offsets(text):
+    """MarkdownIt counts only CR, LF and CRLF. Unicode separators stay in their paragraph."""
+    return [0, *(m.end() for m in re.finditer(r"\r\n?|\n", text))]
 
-    MarkdownIt counts CRLF as one line. str.splitlines would also split on unrelated
-    Unicode separators, which can put the replacement in the wrong paragraph.
-    """
+
+def sections(text):
+    """Return character offsets into the original text, including descendant headings."""
     if len(text) > 700_000 or text.count("|") > 16000:
         raise ValueError("长文已暂停分节，请查看原件或恢复整版。")
-    offsets = [0, *(m.end() for m in re.finditer(r"\r\n?|\n", text))]
+    offsets = line_offsets(text)
     if len(offsets) > 30001:
         raise ValueError("正文超过三万行，请查看原件或恢复整版。")
     tokens = MarkdownIt("commonmark", {"maxNesting": 40}).enable(["table", "strikethrough"]).parse(text)

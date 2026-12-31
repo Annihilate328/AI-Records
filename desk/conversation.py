@@ -11,6 +11,7 @@ from check_context import Refused
 from library import is_chatgpt_source, MAX_BYTES, normalize
 from desk import merging
 from desk.editor import tell
+from desk.organize import rows
 from desk.shelf import Stale
 from desk.widgets import btn, label
 
@@ -77,11 +78,10 @@ def arm(w, doc, file=False):
             raise Refused("此记录不能直接续存，请检查版本、来源和合并关系。")
         shelf.current(doc)
         target = shelf.current(shelf.groups[topic][-1])
-        if view.latest(topic).record_id != doc.record_id:
-            if not tell(w, "继续归档到主记录？",
-                        "正在查看历史版或阶段记录。新内容将接在《" + target.title +
-                        "》最新完整版本之后，原件保留。", True):
-                return
+        if view.latest(topic).record_id != doc.record_id and not tell(
+                w, "继续归档到主记录？", "正在查看历史版或阶段记录。新内容将接在《" +
+                target.title + "》最新完整版本之后，原件保留。", True):
+            return
         if shelf is w.shelf:
             w.receiver.arm(file, target=target)
     except (KeyError, Stale, ValueError, Refused, OSError) as exc:
@@ -157,20 +157,18 @@ class JoinDialog(QDialog):
         self.mode.currentIndexChanged.connect(self.update_preview)
         self.update_preview()
 
-    def rows(self):
-        return [self.items.item(i) for i in range(self.items.count())]
-
     def chosen(self):
-        return [i.data(Qt.UserRole) for i in self.rows() if i.checkState() == Qt.Checked]
+        return [i.data(Qt.UserRole) for i in rows(self.items) if i.checkState() == Qt.Checked]
 
     def filter(self, value):
-        for i in self.rows():
-            i.setHidden(normalize(value) not in normalize(i.text()))
+        query = normalize(value)
+        for i in rows(self.items):
+            i.setHidden(query not in normalize(i.text()))
         self.update_preview()
 
     def update_preview(self, *_):
         selected = self.chosen()
-        hidden = sum(i.isHidden() and i.checkState() == Qt.Checked for i in self.rows())
+        hidden = sum(i.isHidden() and i.checkState() == Qt.Checked for i in rows(self.items))
         mode = self.mode.currentData()
         self.summary.setText(f"已选 {len(selected)} 条" + (f"（筛选外 {hidden} 条）" if hidden else ""))
         self.apply.setText("撤销所选关联" if self.undo else "预览草稿" if mode=="digest" else "确认合并")

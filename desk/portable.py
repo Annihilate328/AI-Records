@@ -6,7 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 import re
 
-from library import MAX_BYTES
+from library import MAX_BYTES, normalize as normalize_title
 
 FORMAT = "ai-record/v1"
 KINDS = ("教程", "讨论", "混合")
@@ -46,22 +46,24 @@ def fingerprint(text):
     return sha256(text.rstrip("\n").encode("utf-8")).hexdigest()
 
 
-def unwrap_record(text):
+def _document(text):
     """Remove one complete AI answer wrapper only if it contains a v1 document."""
+    from desk.files11 import _front
     first, sep, rest = text.strip().partition("\n")
     opening = re.fullmatch(r"(\x60{3,}|~{3,})[ \t]*(?:markdown|md)?[ \t]*", first, re.I)
     if not opening or not sep:
-        return text
+        return text, *_front(text)
     inner, sep, last = rest.rpartition("\n")
     if not sep or last.strip() != opening[1] or not inner.startswith("---\n"):
-        return text
+        return text, *_front(text)
     # A second block after the first closing fence must remain part of the note.
     closing = re.compile(r"^ {0,3}" + opening[1][0] + "{"+str(len(opening[1]))+r",}[ \t]*$", re.M)
     if closing.search(inner):
-        return text
-    from desk.files11 import _front
-    fields, _ = _front(inner)
-    return inner+"\n" if fields.get("format")==FORMAT else text
+        return text, *_front(text)
+    fields, body = _front(inner+"\n")
+    if fields.get("format")==FORMAT:
+        return inner+"\n", fields, body
+    return text, {}, text
 
 
 def inspect_fields(fields, body):
@@ -95,11 +97,12 @@ def source_date(value):
         raise ValueError("请使用 YYYY-MM-DD 格式的日期。") from None
 
 
-def parse(raw, fallback="导入的笔记"):
-    from desk.files11 import _front, _tags, _label
+def parse(raw, fallback="导入的笔记", *, allowed_fields=None):
+    from desk.files11 import _tags, _label
     original = normalize(raw)
-    text = unwrap_record(original)
-    fields, body = _front(text)
+    text, fields, body = _document(original)
+    if allowed_fields is not None and fields.keys() - allowed_fields:
+        raise ValueError("文件头包含不支持的字段，请移除编号、路径或其他控制字段。")
     preamble, sep, rest = body.partition("\n## ")
     if "\n记录编号 \x60" in preamble or "\n> **范围检查 · " in preamble:
         if not (sep and fields.get("format") == FORMAT and "record_id" in fields):
@@ -188,23 +191,32 @@ def check_target(shelf, target, expected=None):
     return shelf.current(target)
 
 
-def hint_matches(shelf, draft):
-    if not draft.thread_hint:
-        return set()
-    return {shelf.view.owner(doc.topic_id) for doc in shelf.docs.values() if doc.thread_hint == draft.thread_hint}
+@dataclass(frozen=True)
+class ImportMatches:
+    copies: list
+    parents: list
+    hints: set[str]
+    hint_owners: set[str]
+    same_title: bool
 
 
 def duplicates(shelf, draft, *, target=None):
-    copies = []
-    parents = []
-    hints = hint_matches(shelf, draft)
+    """Titles and history markers only suggest candidates. Neither selects a parent."""
+    copies, owners, titles = [], set(), set()
     view = shelf.view
+    title = normalize_title(draft.title)
     for doc in shelf.docs.values():
         if draft.fingerprint in (doc.fingerprint, doc.digest) or draft.digest == doc.digest:
             copies.append(doc)
-        elif (draft.structured and (doc.title == draft.title or doc.topic_id in hints)
-              and eligible(shelf,doc,view)):
-            parents.append(doc)
+        if draft.thread_hint and doc.thread_hint == draft.thread_hint:
+            owners.add(doc.topic_id)
+        if draft.structured and normalize_title(doc.title)==title:
+            titles.add(view.owner(doc.topic_id))
+    # Show the logical parent, but do not copy a secondary marker to it on save.
+    hints = {view.owner(topic) for topic in owners}
+    candidates = hints | titles
+    parents = [chain[-1] for topic,chain in shelf.groups.items()
+               if topic in candidates and eligible(shelf,chain[-1],view)] if candidates else []
     # An AI can rephrase a title on a retry. Only compare content within the
     # explicitly selected family, never use similarity to infer a destination.
     if not copies and target and draft.structured and eligible(shelf,target,view):
@@ -213,7 +225,7 @@ def duplicates(shelf, draft, *, target=None):
                 and sorted(latest.tags)==sorted(draft.tags)
                 and shelf.current(latest).body.rstrip()==draft.body.rstrip()):
             copies.append(latest)
-    return copies, parents
+    return ImportMatches(copies, parents, hints, owners, bool(titles))
 
 
 def save(shelf, draft, parent=None, *, expected=None):
@@ -226,8 +238,8 @@ def _publish(shelf,draft,parent,expected):
     from desk import files11, merging
     from library import import_record
     shelf.refresh()
-    copies, _ = duplicates(shelf, draft,target=parent)
-    if copies:
+    matches = duplicates(shelf, draft,target=parent)
+    if matches.copies:
         raise ValueError("该文件已经在资料库中，请打开已有记录。")
     if parent:
         if not draft.structured:
@@ -239,8 +251,8 @@ def _publish(shelf,draft,parent,expected):
         if merging.PROTECTED.match(draft.source.strip()):
             raise ValueError("副本含原 ChatGPT 链接。请改填平台名称以保留原链接的更新能力。")
         # Never adopt a marker already used by another topic, or replace a bound one.
-        hints = hint_matches(shelf,draft)
-        hint = draft.thread_hint if not hints or (parent and hints == {parent.topic_id}) else ""
+        owners = matches.hint_owners
+        hint = draft.thread_hint if not owners or (parent and owners == {parent.topic_id}) else ""
         return import_record(root, title=parent.title if parent else draft.title,
                              revision_title=draft.title if parent and parent.title != draft.title else "",
                              thread_hint=(parent.thread_hint if parent else "") or hint,

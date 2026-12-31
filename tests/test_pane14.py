@@ -85,3 +85,21 @@ class ReadingPaneTests(unittest.TestCase):
         self.assertEqual([p.tabs.isTabVisible(i) for i in range(4)], [True, False, False, True])
         p.tabs.setCurrentIndex(3)
         self.assertEqual(p.view.toPlainText(), d.markdown)
+
+    def test_old_reading_menus_never_retarget_after_version_switch(self):
+        p, w = self.p, self.w
+        with (patch("desk.pane.popup") as popup, patch.object(w, "copy") as copy,
+              patch.object(w, "edit") as edit, patch.object(w, "export") as export):
+            p.more_menu()
+            more = dict(filter(None, popup.call_args.args[1]))
+            p.copy_menu()
+            commands = dict(filter(None, popup.call_args.args[1]))
+            p.version(0)
+            more["另存为独立笔记"]()
+            dict(more["导出"])["正文 Markdown"]()
+            commands["复制 Markdown 正文"]()
+            dict(commands["复制 Codex 指令"])["查找当前版"]()
+            copy.assert_not_called()
+            edit.assert_not_called()
+            export.assert_not_called()
+            self.assertIn("刷新", w.statusBar().currentMessage())

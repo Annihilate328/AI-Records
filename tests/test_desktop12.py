@@ -11,12 +11,12 @@ if not find_spec("PySide6"):
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"skills/save-discussion/scripts")]
-from PySide6.QtCore import QMimeData, QUrl, Qt, QPointF, QPoint
+from PySide6.QtCore import QMimeData, QUrl, Qt, QPointF
 from PySide6.QtGui import QDropEvent, QDragEnterEvent
 from PySide6.QtWidgets import QApplication
 from check_context import Refused
 from library import MAX_BYTES, load
-from desk import exports, files11, formatting, portable
+from desk import exports, formatting, portable
 from desk.importer import Importer, dropped_file, prompt
 from desk.preferences import Preferences
 from desk.window import Window, SAMPLES
@@ -63,7 +63,8 @@ class ImportTests(unittest.TestCase):
         args = Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier
         dialog = Importer(self.w)
         dialog.show()
-        enter = QDragEnterEvent(QPoint(5,5), *args)
+        enter = QDragEnterEvent(QPointF(5.25,5.5), *args)
+        self.assertEqual(enter.position(),QPointF(5.25,5.5))
         dialog.dragEnterEvent(enter)
         self.assertTrue(enter.isAccepted())
         dialog.dropEvent(QDropEvent(QPointF(5,5), *args))
@@ -94,7 +95,41 @@ class ImportTests(unittest.TestCase):
         self.assertEqual(dialog.saved.record_id,a.record_id)
         self.assertEqual(len(list(self.root.rglob("*.md"))),1)
         self.assertEqual(load(a.record_id,a.path),a)
-        self.assertEqual(len(portable.duplicates(self.w.shelf,portable.parse(a.markdown))[0]),1)
+        self.assertEqual(len(portable.duplicates(self.w.shelf,portable.parse(a.markdown)).copies),1)
+
+    def test_cancel_receiver_preview_finishes_receipt_without_saving(self):
+        from test_transfer16 import packet
+        w, receiver = self.w, self.w.receiver
+        w.prefs.set("ar_explained", True)
+
+        def cancel():
+            self.assertEqual(receiver.receipt[2], "等待确认")
+            return 0
+
+        with (patch.object(QApplication, "clipboard"),
+              patch("desk.receiver.QSystemTrayIcon.isSystemTrayAvailable", return_value=False),
+              patch.object(receiver, "show"), patch.object(Importer, "exec", side_effect=cancel) as preview):
+            receiver.arm()
+            receiver.receive(packet(receiver.key, "preview"))
+            preview.assert_called_once()
+        self.assertIsNone(receiver.key)
+        self.assertEqual(receiver.receipt[2:4], ("未保存", "已取消导入。"))
+        self.assertFalse(list(self.root.rglob("*.md")))
+
+    def test_copy_uses_markdown_line_boundaries(self):
+        body = "前言\u2028补充\r\n## 当前结论\r\n甲\u2028乙\r\n## 讨论历程\r\n保留在原文。"
+        reader = formatting.Markdown(self.root, self.root)
+        reader.render(body)
+        self.assertEqual(reader.sections[0][1], "## 当前结论\r\n甲\u2028乙")
+        draft = portable.parse(SAMPLE)
+        doc = portable.save(self.s, draft)
+        doc.body = body
+        result = formatting.selection_text(doc, "成果")
+        self.assertIn("甲\u2028乙", result)
+        self.assertNotIn("保留在原文", result)
+        reader = formatting.Markdown(self.root, self.root)
+        html = reader.render("# 当前结论\n不能隐藏正文")
+        self.assertIn("不能隐藏正文", formatting.record_html(html, reader.sections, "混合", False))
 
     def test_overlapping_titles_default_separate_and_choose_revision(self):
         d = portable.save(self.s, portable.parse(SAMPLE))

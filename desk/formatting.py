@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from html import escape
+from itertools import pairwise
 import re
 from urllib.parse import unquote, urlsplit
 
@@ -16,7 +17,7 @@ from pygments.lexers.sql import SqlLexer
 
 from check_context import regular, Refused
 from desk.shelf import local
-from desk import files11, reading
+from desk import comparison, files11, reading
 from desk.theme import palette
 
 LEXERS = {"py": PythonLexer, "python": PythonLexer, "json": JsonLexer, "js": JavascriptLexer,
@@ -32,26 +33,27 @@ def attachment(root, folder, raw, image=False):
         path = unquote(u.path, errors="strict")
         if (u.netloc or u.scheme or u.query or not path or "\\" in path or ":" in path or
                 path.startswith("/") or any(ord(c) < 32 for c in path)):
-            return
+            return None
         relative = folder.relative_to(root)
         parts = list(relative.parts)
         for name in path.split("/"):
             if name == "..":
                 if not parts:
-                    return
+                    return None
                 parts.pop()
             elif name not in ("", "."):
                 files11._component(name)
                 parts.append(name)
         dest = root.joinpath(*parts)
         if dest.suffix.lower() not in (PICTURES if image else FILES):
-            return
+            return None
         files11._folder(root, dest.parent)
         info = regular(dest)
         if files11._visible(dest, info) and info.st_size <= 16 * 1024 * 1024:
             return dest
     except (OSError, ValueError, Refused):
-        return
+        return None
+    return None
 
 
 def plain(text):
@@ -122,7 +124,8 @@ class Markdown:
 
     def code(self, tokens, i, *_):
         t = tokens[i]
-        language = t.info.split()[0].casefold() if t.info.split() else ""
+        info = t.info.split(maxsplit=1)
+        language = info[0].casefold() if info else ""
         code = escape(t.content)
         if language in LEXERS and len(t.content) <= 30000:
             fmt = HtmlFormatter(nowrap=True, noclasses=True, style="monokai" if self.dark else "default")
@@ -135,13 +138,13 @@ class Markdown:
             raise ValueError("长文已暂停排版。切换到“原件”可以直接阅读完整 Markdown。")
         env = {}
         tokens = self.md.parse(body, env)
-        lines = body.splitlines(keepends=True)
+        offsets = comparison.line_offsets(body)
         starts = []
         for i, t in enumerate(tokens):
             if t.type == "heading_open" and t.level == 0:
                 heading = tokens[i+1].content.strip()
                 index = len(starts)
-                starts.append((heading, t.map[0]))
+                starts.append((heading, offsets[t.map[0]]))
                 if i == 0 and t.tag == "h1" and heading == title:
                     for token in tokens[i:i+3]:
                         token.hidden = True
@@ -152,8 +155,8 @@ class Markdown:
                 child = t.children[0]
                 child.content = re.sub(r"^\[([xX ])\] ", lambda m:"☐ " if m[1]==" " else "☑ ", child.content)
         for i, (name, start) in enumerate(starts):
-            end = starts[i+1][1] if i+1<len(starts) else len(lines)
-            self.sections.append((name, "".join(lines[start:end]).strip()))
+            end = starts[i+1][1] if i+1<len(starts) else len(body)
+            self.sections.append((name, body[start:end].strip()))
         return self.md.renderer.render(tokens, self.md.options, env)
 
 
@@ -163,7 +166,7 @@ def record_html(html, sections, kind, dark):
         return html
     panel, ink = palette(dark).panel, palette(dark).accent
     parts = re.split(r'(?=<h[1-6] id="section\d+">)', html)
-    if len(parts) != len(sections)+1:
+    if len(parts) != len(sections)+1 or not parts[1].startswith("<h2 "):
         return html
     for i, (name, _) in enumerate(sections):
         if i == 0:
@@ -193,15 +196,15 @@ def selection_text(doc, mode, view=None):
     if mode == "成果":
         # Preserve Markdown, including examples, indentation and tables. A heading in
         # a code block or quotation must not switch sections or promote a decision.
-        lines = doc.body.splitlines(keepends=True)
+        offsets = comparison.line_offsets(doc.body)
         tokens = MarkdownIt("commonmark").parse(doc.body)
-        markers = [(token.map[0], tokens[i+1].content.strip())
-                   for i, token in enumerate(tokens)
-                   if token.type == "heading_open" and token.level == 0 and token.tag in ("h1", "h2")]
-        markers.append((len(lines), ""))
-        for (start, title), (end, _) in zip(markers, markers[1:]):
+        markers = [(offsets[t.map[0]], tokens[i+1].content.strip())
+                   for i, t in enumerate(tokens)
+                   if t.type == "heading_open" and t.level == 0 and t.tag in ("h1", "h2")]
+        markers.append((len(doc.body), ""))
+        for (start, title), (end, _) in pairwise(markers):
             if title in reading.SUMMARIES | {"材料与条件", "操作步骤", "注意事项"}:
-                data.append("".join(lines[start:end]).strip())
+                data.append(doc.body[start:end].strip())
     else:
         data.append(doc.body.strip())
     return "\n\n".join(data)
@@ -236,8 +239,6 @@ def _visible(text):
 
 def diff_html(left, right, changes_only, dark, side=True, labels=None):
     a_title,b_title = labels or (f"V{left.version}",f"V{right.version}")
-    from desk import comparison
-
     totals, blocks = comparison.compare(left, right, changes_only)
     if not totals["changed_blocks"]:
         return "<p>两版正文和对比范围内的内容一致。</p>"

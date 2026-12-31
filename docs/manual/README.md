@@ -1,12 +1,12 @@
 # AI Records 操作手册
 
-**适用版本**　Windows x64 · V1.6.6 正式版 · 文件版本 1.6.6.0
+**适用版本**　Windows x64 · V1.6.7 正式版 · 文件版本 1.6.7.0 · Codex 手动组件协议 1.5.0
 
-[返回项目](../../README.md) · [本版说明](../releases/v1.6.6/README.md) · [独立练习](install.md#独立练习入口)
+[返回项目](../../README.md) · [本版说明](../releases/v1.6.7/README.md) · [独立练习](install.md#独立练习入口)
 
 **同一对话的三种操作**　[继续归档](capture.md#同一对话有了新进展) · [合并已有记录](organize.md#94-合并已有的独立记录) · [继续讨论](organize.md#93-桌面上的续存和继续讨论按钮)
 
-**这次归档是否成功？**　先看[上次归档结果](capture.md#上次归档结果)。遇到异名时可在预览里[选择已有记录](capture.md#已有回复怎样指定主记录)。[完整离线包](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-v1.6.6-Windows-x64.zip)内含[中文手册 PDF](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-Manual-v1.6.6-zh-CN.pdf)，旧版界面截图仅用来定位未变化的操作。
+**这次归档是否成功？**　先看[上次归档结果](capture.md#上次归档结果)。遇到异名时可在预览里[选择已有记录](capture.md#已有回复怎样指定主记录)。[完整离线包](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-v1.6.7-Windows-x64.zip)内含[中文手册 PDF](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-Manual-v1.6.7-zh-CN.pdf)，旧版界面截图仅用来定位未变化的操作。
 
 ## 从你的任务开始
 

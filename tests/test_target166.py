@@ -39,7 +39,7 @@ class ParentChecks(unittest.TestCase):
         old = portable.save(self.s,draft(hint=hint))
         self.s.refresh()
         unrelated = draft(title="体育课",hint=hint,minutes=45)
-        _,choices = portable.duplicates(self.s,unrelated)
+        choices = portable.duplicates(self.s,unrelated).parents
         self.assertEqual([d.record_id for d in choices],[old.record_id])
         separate = portable.save(self.s,unrelated)
         self.assertFalse(separate.thread_hint)
@@ -65,12 +65,28 @@ class ParentChecks(unittest.TestCase):
         old = import_record(self.root,title="阅读练习",kind="讨论",tags=[],body="## 当前结论\n\n读书",
                              source=url,date="",fingerprint="b"*64)
         self.s.refresh()
-        self.assertFalse(portable.duplicates(self.s,draft())[1])
+        self.assertFalse(portable.duplicates(self.s,draft()).parents)
         with self.assertRaises(ValueError):
             portable.save(self.s,draft(),old)
         with self.assertRaisesRegex(ValueError,"原 ChatGPT 链接"):
             portable.save(self.s,portable.parse(portable.export_record(old).decode()))
         self.assertEqual(len(list(self.root.rglob("*.md"))),1)
+
+    def test_undo_merge_does_not_duplicate_a_secondary_hint(self):
+        main = portable.save(self.s,draft())
+        hint = "d"*24
+        child = portable.save(self.s,draft(title="补充",minutes=13,hint=hint))
+        self.s.refresh()
+        merging.merge(self.s,main,child)
+        self.s.refresh()
+        incoming = draft(title="整理进展",minutes=19,hint=hint)
+        self.assertEqual(portable.duplicates(self.s,incoming).hints,{main.topic_id})
+        new = portable.save(self.s,incoming,main)
+        self.assertFalse(new.thread_hint)
+        self.s.refresh()
+        merging.undo(self.s,child)
+        self.s.refresh()
+        self.assertEqual(portable.duplicates(self.s,draft(hint=hint)).hints,{child.topic_id})
 
     def test_merged_revision_requires_current_physical_owner(self):
         old = portable.save(self.s,draft())
@@ -81,7 +97,7 @@ class ParentChecks(unittest.TestCase):
         view = merging.merge(self.s,old,child)
         self.assertEqual(view.latest(old.topic_id).record_id,child.record_id)
         self.s.refresh()
-        self.assertEqual(portable.hint_matches(self.s,draft(hint="d"*24)),{old.topic_id})
+        self.assertEqual(portable.duplicates(self.s,draft(hint="d"*24)).hints,{old.topic_id})
         with self.assertRaisesRegex(ValueError,"合并关系已变化"):
             portable.save(self.s,draft(minutes=20),old,expected=expected)
         with self.assertRaises(ValueError):
@@ -208,6 +224,20 @@ class Activities(unittest.TestCase):
         dlg.continue_button.click()
         dlg.save()
         self.assertEqual((dlg.saved.title,dlg.saved.version),("练习二",2))
+
+    def test_picker_searches_latest_id_but_binds_primary(self):
+        from desk.importer import Importer,TargetPicker
+        child=portable.save(self.s,draft(title="阶段二",minutes=25))
+        self.s.refresh()
+        merging.merge(self.s,self.old,child)
+        self.w.refresh()
+        picker=TargetPicker(Importer(self.w))
+        for doc in (self.old,child):
+            picker.search.setText(doc.record_id)
+            self.assertFalse(picker.results.item(0).isHidden())
+            self.assertFalse(picker.choose.isEnabled())
+            picker.results.setCurrentRow(0)
+            self.assertEqual(picker.selected().record_id,self.old.record_id)
 
     def test_preview_on_conflict_or_partial(self):
         self.r.arm(target=self.old)

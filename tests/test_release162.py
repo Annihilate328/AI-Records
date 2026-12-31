@@ -2,14 +2,13 @@
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
-import sys
 import unittest
 from unittest.mock import patch
 
 try:
     from PySide6.QtWidgets import QApplication
 except ImportError:
-    raise unittest.SkipTest("Qt desktop runtime")
+    raise unittest.SkipTest("Qt desktop runtime") from None
 
 from test_transfer16 import packet
 from desk.welcome import Welcome
@@ -104,6 +103,7 @@ class Release(unittest.TestCase):
         (self.home/"config.toml").write_text('[mcp_servers.discussion_archive]\ncommand="unused"\nargs=["--root","'+self.tmp.as_posix()+'"]','utf8')
         status,own,folder,exists=inspect_setup(self.lib)
         self.assertIn("资料库不同",status)
+        self.assertEqual(folder,self.tmp)
         self.assertFalse(own)
         self.assertTrue(exists)
         panel=Integration(self.w)
@@ -118,3 +118,44 @@ class Release(unittest.TestCase):
         with self.assertRaises(ValueError):
             stage()
         self.assertEqual(p.read_text(),"local override")
+
+    def test_checks_never_install_or_repair(self):
+        from desk.integration import Worker
+        worker=Worker()
+        worker.root=self.lib
+        with patch("desk.integration.inspect_setup",return_value=("",True,self.lib,True)), \
+             patch.object(worker,"command",return_value="ok") as command:
+            for action in ("status","remove"):
+                worker.action=action
+                worker.run()
+                command.assert_not_called()
+                self.assertFalse(managed().exists())
+            self.assertEqual(stage(),managed())
+            worker.action="status"
+            worker.run()
+            command.assert_called_once()
+            self.assertIn("--probe",command.call_args.args)
+            self.assertTrue(worker.ok)
+
+    def test_install_validates_root_before_staging(self):
+        from desk.integration import Worker
+        worker=Worker()
+        worker.root=self.lib
+        worker.action="install"
+        with patch("desk.integration.inspect_setup",return_value=("",True,self.tmp,True)), \
+             patch.object(worker,"command") as command:
+            worker.run()
+            command.assert_not_called()
+        self.assertFalse(managed().exists())
+
+    def test_staging_checks_every_file_before_repair(self):
+        target=stage()
+        gap=target/"skill_status.py"
+        gap.unlink()
+        custom=target/"skills/find-discussion/SKILL.md"
+        custom.write_text("自定义",encoding="utf8")
+        for install in (True,False):
+            with self.assertRaises(ValueError):
+                stage(install=install)
+            self.assertFalse(gap.exists())
+            self.assertEqual(custom.read_text("utf8"),"自定义")

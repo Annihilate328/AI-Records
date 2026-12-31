@@ -1,4 +1,4 @@
-"""Build V1.6.6 from a separate Windows virtual environment."""
+"""Build V1.6.7 from a separate Windows virtual environment."""
 from pathlib import Path
 from importlib.metadata import distribution
 import os
@@ -11,8 +11,10 @@ from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtSvg import QSvgRenderer
 
 ROOT = Path(__file__).resolve().parent
+sys.path.insert(0,str(ROOT))  # The documented isolated (-I) build omits the script directory.
+from manage import component_files
 WORK = ROOT/"build"/"desktop"
-OUT = ROOT/"release"/"v166"
+OUT = ROOT/"release"/"v167"
 
 
 def render_logo():
@@ -46,17 +48,17 @@ def build():
     if os.name != "nt":
         raise SystemExit("请在 Windows 上构建。")
     WORK.mkdir(parents=True,exist_ok=True)
-    app = QApplication([])
+    _app = QApplication.instance() or QApplication([])  # Keep Qt alive through icon rendering.
     icon = render_logo()
     version = WORK/"version.txt"
     version.write_text("""VSVersionInfo(
-      ffi=FixedFileInfo(filevers=(1,6,6,0), prodvers=(1,6,6,0), mask=0x3f, flags=0x0,
+      ffi=FixedFileInfo(filevers=(1,6,7,0), prodvers=(1,6,7,0), mask=0x3f, flags=0x0,
                         OS=0x40004, fileType=0x1, subtype=0x0, date=(0,0)),
       kids=[StringFileInfo([StringTable('080404B0', [
         StringStruct('FileDescription', 'AI 知识资料库 · 本机 Markdown 阅读与整理'),
         StringStruct('ProductName', 'AI 知识资料库'),
-        StringStruct('ProductVersion', '1.6.6'),
-        StringStruct('FileVersion', '1.6.6.0'),
+        StringStruct('ProductVersion', '1.6.7'),
+        StringStruct('FileVersion', '1.6.7.0'),
         StringStruct('OriginalFilename', 'AI知识库.exe')])]),
         VarFileInfo([VarStruct('Translation', [2052,1200])])])""",encoding="utf-8")
     cmd = [sys.executable, "-I", "-B", "-X", "utf8", "-m", "PyInstaller",
@@ -74,11 +76,9 @@ def build():
     for name in ("LICENSE", "LICENSE_APACHE"):
         license_file = next(p for p in tz.files if p.name == name and "licenses" in p.parts)
         cmd.extend(["--add-data",str(tz.locate_file(license_file))+";licenses/tzdata"])
-    for file in [ROOT/"manage.py",ROOT/"skill_status.py",ROOT/"requirements.txt",
-                 *sorted((ROOT/"skills").rglob("*"))]:
-        if file.is_file() and file.suffix in (".md",".yaml",".py",".txt"):
-            dest=(Path("integration")/file.relative_to(ROOT).parent).as_posix()
-            cmd.extend(["--add-data",str(file)+";"+dest])
+    for rel in component_files():
+        dest = (Path("integration")/rel.parent).as_posix()
+        cmd.extend(["--add-data",str(ROOT/rel)+";"+dest])
     for svg in ("icon","down","check"):
         cmd.extend(["--add-data",str(ROOT/f"desk/assets/{svg}.svg")+";desk/assets"])
     cmd.extend(["--add-data",str(ROOT/"desk/assets/record-prompt.txt")+";desk/assets"])

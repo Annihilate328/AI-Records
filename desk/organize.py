@@ -38,6 +38,16 @@ def grouped_membership(view, existing, keys, include):
     return membership(existing, ids, include)
 
 
+def replace_tags(view, existing, key, tags):
+    """Apply one explicit edit to a whole group, keeping unrelated tags intact."""
+    extra = dict(existing)
+    for member in view.members(key):
+        extra.pop(member, None)
+    if tags:
+        extra[view.owner(key)] = tags
+    return extra
+
+
 def choice(parent, text, key, checked=False, tip=""):
     item = QListWidgetItem(text, parent)
     item.setData(Qt.UserRole, key)
@@ -336,14 +346,8 @@ class RecordForm(Form):
                 projects[name] = grouped_membership(self.view,projects[name],[key],selected)
         if self.new_name.text().strip():
             projects[valid_name(self.new_name.text(),projects)] = [key]
-        extra = dict(self.original["extra_tags"])
+        extra = self.original["extra_tags"]
         if self.tags.text()!=self.before:
-            tags = files11._tags(self.tags.text())
-            for member in self.view.members(key):
-                extra.pop(member,None)
-            if tags:
-                extra[key] = tags
-            else:
-                extra.pop(key,None)
+            extra = replace_tags(self.view, extra, key, files11._tags(self.tags.text()))
         stars = grouped_membership(self.view,self.original["starred"],[key],self.favorite.isChecked())
         return {"projects":projects,"extra_tags":extra,"starred":stars},[self.doc],"资料整理已保存"

@@ -2,7 +2,6 @@
 from pathlib import Path
 from dataclasses import replace
 from html import escape
-import re
 import sqlite3
 
 from PySide6.QtCore import QEvent, Qt, QSignalBlocker
@@ -10,15 +9,15 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QFrame, QMenu, QSi
                                QVBoxLayout)
 
 from check_context import Refused
+from library import is_chatgpt_source
 from revisions import history
-from desk import formatting as fmt, restore, merging, conversation, reading
+from desk import actions, formatting as fmt, restore, merging, conversation, reading, trash_ui
 from desk.conversation import marker, subtitle
 from desk.editor import tell
 from desk.link_dialog import LinkDialog, can_manage_links
 from desk.shelf import Stale, local, warnings
 from desk.widgets import Reader, box, btn, clear_layout, icon, label
 
-CHATGPT_SOURCE = re.compile(r"https://chatgpt\.com/c/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 
 def combo(items=()):
     c = QComboBox()
@@ -42,7 +41,7 @@ def popup(button, actions):
                 fill(parent.addMenu(name), callback)
             else:
                 action = parent.addAction(name)
-                action.triggered.connect(lambda checked=False, f=callback: f())
+                action.triggered.connect(lambda _checked=False, f=callback: f())
 
     fill(menu, actions)
     menu.exec(button.mapToGlobal(button.rect().bottomLeft()))
@@ -151,41 +150,28 @@ class Pane(QFrame):
         self.win.list_notes(keep=True)
 
     def more_menu(self):
-        w = self.win
-        doc = self.doc
-        def current(callback):
-            return lambda: callback() if self.doc is doc else w.notice("当前资料已变化，请重新选择。")
-        projects = [("新建专题并加入…", current(w.add_project))]
-        entries = [("整理资料…", current(w.edit_record)),("专题", projects)]
+        w, doc = self.win, self.doc
+        entries = [("整理资料…", w.edit_record), ("专题", actions.project_entries(w, doc))]
         if w.project:
             entries.insert(0, ("移出当前专题", lambda key=w.project:w.project_toggle(key,doc,False)))
-        if can_manage_links(w, self.doc):
-            topic = self.doc.topic_id
-            entries.insert(0, ("对话关联", lambda: self.show_links(topic)))
-        for project, keys in w.projects().items():
-            projects.append((("移除   " if w.shelf.view.contains(keys,self.doc.topic_id) else "加入   ")+project,
-                            lambda key=project,add=not w.shelf.view.contains(keys,doc.topic_id): w.project_toggle(key,doc,add)))
+        if can_manage_links(w, doc):
+            entries.insert(0, ("对话关联", lambda: self.show_links(doc.topic_id)))
         if not w.demo:
-            view = w.shelf.view
             if self.can_collect():
-                entries.append(("继续归档 · 文件备用", current(lambda: conversation.arm(w,doc,True))))
-            if merging.eligible(w.shelf, view.owner(doc.topic_id)) and not view.issues:
-                entries.append(("合并记录…", current(lambda: conversation.join(w,doc))))
-            if view.linked(doc.topic_id):
-                entries.append(("管理合并…", current(lambda: conversation.join(w,doc,True))))
+                entries.append(("继续归档 · 文件备用", lambda: conversation.arm(w,doc,True)))
+            entries.extend(actions.merge_entries(w, doc))
             entries += [None, ("另存为独立笔记", lambda: w.edit(False, True))]
             if self.can_restore():
                 entries.append(("恢复历史版本或章节…", self.choose_restore))
         entries.append(None)
-        if self.doc.portable or not local(self.doc):
+        if doc.portable or not local(doc):
             entries.append(("导出", [("正文 Markdown", w.export),
                                       ("标准副本  ·  AI Record v1", lambda: w.export(True))]))
         else:
             entries.append(("导出正文为 Markdown", w.export))
-        entries.append(("复制文件相对路径", lambda: w.copy(str(self.doc.path.relative_to(w.shelf.root)))))
-        from desk import trash_ui
-        entries.extend(trash_ui.entries(w, self.doc))
-        popup(self.more, entries)
+        entries.append(("复制文件相对路径", lambda: w.copy(str(doc.path.relative_to(w.shelf.root)))))
+        entries.extend(trash_ui.entries(w, doc))
+        popup(self.more, actions.guarded(w, doc, entries))
 
     def show_links(self, topic):
         if can_manage_links(self.win, self.doc) and self.doc.topic_id == topic:
@@ -201,22 +187,20 @@ class Pane(QFrame):
         if not d or w.demo:
             return
         if d.scope not in ("外部导入","本地笔记"):
-            return self.copy_continuation()
+            self.copy_continuation()
+            return
         items = [("复制 AI 继续讨论提示词", lambda: conversation.copy_ai(w,d))]
-        if CHATGPT_SOURCE.fullmatch(d.source):
+        if is_chatgpt_source(d.source):
             items.append(("打开原 ChatGPT 对话", lambda: conversation.open_source(w,d)))
         if can_manage_links(w,d) and not w.shelf.view.linked(d.topic_id):
-            items.append(("复制 Codex 继续讨论指令", lambda: self.copy_latest(False,d)))
-        popup(self.continue_button, items)
+            items.append(("复制 Codex 继续讨论指令", self.copy_continuation))
+        popup(self.continue_button, actions.guarded(w, d, items))
 
     def copy_continuation(self):
         self.copy_latest(False)
 
-    def copy_latest(self, save, expected=None):
+    def copy_latest(self, save):
         w, doc = self.win, self.doc
-        if expected is not None and expected is not doc:
-            w.notice("阅读中的资料已变化，请重新选择。剪贴板未更改。")
-            return
         if not can_manage_links(w, doc) or w.shelf.view.linked(doc.topic_id):
             return
         try:
@@ -231,7 +215,7 @@ class Pane(QFrame):
             w.notice("无法确认最新版，请刷新资料库后重试。剪贴板未更改。")
             return
         if save:
-            if CHATGPT_SOURCE.fullmatch(latest.source):
+            if is_chatgpt_source(latest.source):
                 w.copy_chatgpt(latest.source)
             else:
                 w.copy("$save-discussion 续存 " + latest.record_id)
@@ -241,24 +225,24 @@ class Pane(QFrame):
         w.notice(f"已复制最新版 V{latest.version} 的继续讨论指令，粘贴到 Codex 对话即可。")
 
     def copy_menu(self):
-        d = self.doc
-        actions = [("复制 Markdown 正文", lambda: self.win.copy(d.body))]
-        if can_manage_links(self.win, d) and not self.win.shelf.view.linked(d.topic_id):
-            name = "复制原 ChatGPT 对话续存指令" if CHATGPT_SOURCE.fullmatch(self.chain()[-1].source) else "复制最新版续存指令"
-            actions.insert(0, (name, lambda: self.copy_latest(True, d)))
+        w, d = self.win, self.doc
+        items = [("复制 Markdown 正文", lambda: w.copy(d.body))]
+        if can_manage_links(w, d) and not w.shelf.view.linked(d.topic_id):
+            name = "复制原 ChatGPT 对话续存指令" if is_chatgpt_source(self.chain()[-1].source) else "复制最新版续存指令"
+            items.insert(0, (name, lambda: self.copy_latest(True)))
         if self.sections and self.toc.currentIndex() >= 0:
-            actions.insert(0, ("复制本节", self.copy_section))
+            items.insert(0, ("复制本节", self.copy_section))
         if self.view.textCursor().hasSelection():
-            actions.insert(0, ("复制选中内容", self.view.copy))
+            items.insert(0, ("复制选中内容", self.view.copy))
         if not local(d) or d.portable:
-            actions += [("复制当前成果", lambda: self.win.copy(fmt.selection_text(d, "成果", self.win.shelf.view))),
-                        ("复制 AI 继续讨论提示词", lambda: conversation.copy_ai(self.win,d))]
-            if not self.win.demo and not local(d) and not self.win.shelf.view.linked(d.topic_id):
-                commands = [("查找当前版", lambda: self.win.copy("$find-discussion "+d.record_id))]
-                if self.is_latest() and d.topic_id not in self.win.shelf.broken and not CHATGPT_SOURCE.fullmatch(d.source):
-                    commands.append(("追加", lambda: self.win.copy("$save-discussion 追加 "+d.record_id)))
-                actions += [None, ("复制 Codex 指令", commands)]
-        popup(self.copy, actions)
+            items += [("复制当前成果", lambda: w.copy(fmt.selection_text(d, "成果", w.shelf.view))),
+                      ("复制 AI 继续讨论提示词", lambda: conversation.copy_ai(w,d))]
+            if not w.demo and not local(d) and not w.shelf.view.linked(d.topic_id):
+                commands = [("查找当前版", lambda: w.copy("$find-discussion "+d.record_id))]
+                if self.is_latest() and d.topic_id not in w.shelf.broken and not is_chatgpt_source(d.source):
+                    commands.append(("追加", lambda: w.copy("$save-discussion 追加 "+d.record_id)))
+                items += [None, ("复制 Codex 指令", commands)]
+        popup(self.copy, actions.guarded(w, d, items))
 
     def chain(self):
         return self.win.shelf.view.chain(self.doc.topic_id)
@@ -292,7 +276,7 @@ class Pane(QFrame):
                 self.versions.setCurrentIndex(self.versions.count()-1)
         self.versions.setEnabled(len(chain)>1)
         self.title.setText(view.title(d))
-        self.title.setToolTip(escape(d.title))
+        self.title.setToolTip(escape(f"{d.path.relative_to(w.shelf.root)}  ·  {marker(view,d)}"))
         date = d.date.strftime("%Y-%m-%d")
         details = [d.kind, date, d.mode, d.source, d.source_date, *["#"+t for t in d.tags]]
         self.meta.setText("   ".join([d.source_date or date, *["#"+t for t in d.tags]]))
@@ -499,7 +483,7 @@ class Pane(QFrame):
     def can_restore(self):
         shelf = self.win.shelf
         return (self.doc is not None and not shelf.view.linked(self.doc.topic_id)
-                and not CHATGPT_SOURCE.fullmatch(self.doc.source) and restore.writable(shelf, self.win.demo)
+                and not is_chatgpt_source(self.doc.source) and restore.writable(shelf, self.win.demo)
                 and self.doc.topic_id not in shelf.broken and len(shelf.groups.get(self.doc.topic_id, ())) > 1)
 
     def choose_restore(self):
@@ -594,7 +578,7 @@ class Pane(QFrame):
     def follow(self, url):
         key = url.toString()
         if self.rendered_tab == 1 and key.startswith("version:"):
-            for i,d in enumerate(self.chain()):
+            for i in range(len(self.chain())):
                 if key == f"version:{i+1}":
                     self.version(i)
                     return

@@ -1,5 +1,6 @@
 """UI regressions for the red theme and reading/import interactions. Synthetic notes only."""
 from importlib.util import find_spec
+from itertools import pairwise
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -55,7 +56,7 @@ class InteractionTests(unittest.TestCase):
             self.assertEqual(len(rects),5)
             self.assertTrue(w.filter_panel.isVisible())
             self.assertEqual(w.filter_panel.scroll.horizontalScrollBar().maximum(),0)
-            self.assertTrue(all(a.bottom()<b.top() for a,b in zip(rects,rects[1:])))
+            self.assertTrue(all(a.bottom()<b.top() for a,b in pairwise(rects)))
             self.assertGreaterEqual(w.nav.parentWidget().height(),rects[-1].bottom())
 
     def test_both_themes_and_text_contrast(self):

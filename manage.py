@@ -26,6 +26,18 @@ SKILLS = {
                         "scripts/topics.py", "scripts/sections.py", "scripts/chatgpt_import.py"),
     "find-discussion": ("SKILL.md", "agents/openai.yaml"),
 }
+
+
+def component_files():
+    """Use the same explicit set of relative paths for bundling and desktop setup."""
+    yield Path("manage.py")
+    yield Path("skill_status.py")
+    yield Path("requirements.txt")
+    for name, files in SKILLS.items():
+        for file in files:
+            yield Path("skills")/name/file
+
+
 # Canonical LF digests of the five files shipped in d08bda0. No local edits may be replaced.
 V01 = {
     "SKILL.md": "8fb9d40af9ac2bb3aeb85e50ad1667df117e11c5c8232269b37fba7b41306977",
@@ -134,20 +146,47 @@ V141 = {
         "SKILL.md": "48fe05fbfd6d56e223f51396e0d985b9727e642e86655753fb0653bd6b5c2e98",
     },
 }
-V142 = {'find-discussion': {'SKILL.md': 'c5b584b467f2674dcc5fc7f765d37f161eb83037da41fc4f366420bf1aae0081',
-                     'agents/openai.yaml': '37e2d6a9b0f47a8af1782e36d927d414a2c96539fff50170e70ac4927471870e'},
- 'save-discussion': {'SKILL.md': 'e78c280fc68aeb63ae771cf4218f62ae61834de2de35c42d27064b545773fac9',
-                     'agents/openai.yaml': '3985bfdf4d92d6ba7b38e3cd3364206a1cfe9a7322a9e4ee5a7fc39dc5dda910',
-                     'scripts/archive.py': '7adc355ff3f98f78ace19aa09839f0ae0dc8aa8b33fb03a6abb7cb89672e1b1c',
-                     'scripts/associations.py': '57e37aecda513a51dd10b5ae5e11d63e49866ab874aebfc05c9c920f4a156a66',
-                     'scripts/check_context.py': '4ced17d251462615604a1255345df0d093703e73e8271d725fe51851691552eb',
-                     'scripts/library.py': '5dd13886c39beb416e78fc8b8c841f344776d6c3384b69af5112e4ad2a6cbe98',
-                     'scripts/revisions.py': '524072081144c525344938ff6ca7d223d2d2a2647cb4b2737bc7f3f9ba7a9ab9',
-                     'scripts/sections.py': '803c08c34dc3a77f1e535299ad82ba6450fe727a503c243baaa0207553bec405',
-                     'scripts/server.py': 'cfb38801815236ad5b09f58c516638e55f8fbeb11a7c6089b78ee4e853468d66',
-                     'scripts/topics.py': '12297ebbb11073533c815efba2448e7ea3ad108d0798b628b70ecc5cc318ac27'}}
+V142 = {
+    "find-discussion": {
+        "SKILL.md": "c5b584b467f2674dcc5fc7f765d37f161eb83037da41fc4f366420bf1aae0081",
+        "agents/openai.yaml": "37e2d6a9b0f47a8af1782e36d927d414a2c96539fff50170e70ac4927471870e",
+    },
+    "save-discussion": {
+        **V141["save-discussion"],
+        "SKILL.md": "e78c280fc68aeb63ae771cf4218f62ae61834de2de35c42d27064b545773fac9",
+        "agents/openai.yaml": "3985bfdf4d92d6ba7b38e3cd3364206a1cfe9a7322a9e4ee5a7fc39dc5dda910",
+        "scripts/check_context.py": "4ced17d251462615604a1255345df0d093703e73e8271d725fe51851691552eb",
+        "scripts/server.py": "cfb38801815236ad5b09f58c516638e55f8fbeb11a7c6089b78ee4e853468d66",
+    },
+}
+V150 = {
+    "save-discussion": {
+        **V142["save-discussion"],
+        "SKILL.md": "0b87d8c1a0e46edb011a33d3a1150367a5215b8a2376dfe0a541a608942372d8",
+        "scripts/chatgpt_import.py": "866abb5d77a3dfc4e92623c3176bb0838121526bd260490505461254db55efc5",
+        "scripts/check_context.py": "8063c81b93938a93292dc5ea3a0a65cb21427db1591c522017d9a5724d595841",
+        "scripts/server.py": "2e650e9cbbee2bc3233dfbd107c6a2d9768da1ea61dd7fa3ab9fd5084c168255",
+    },
+    "find-discussion": {
+        "SKILL.md": "175c2d0e085775fcb14fa40ea564ad3ea9ee6e5a5b1527a51a31b52d7caa3497",
+        "agents/openai.yaml": "e109f4eb6cd91154c2661868f009a847f3b13cf19221b269b041d186f9d6c967",
+    },
+}
+# Exact LF-normalized skills from the unmodified 1.6.6 distribution.
+V166 = {
+    "save-discussion": {
+        **V150["save-discussion"],
+        "SKILL.md": "3bd9a35fa50cfb3d2b0835a5871e0cac46266897495c41eb94bfd2399f4a7e8a",
+        "scripts/chatgpt_import.py": "b8e3e0d2998fdf082af18baace27f04277514395e8163323295b5d66ab8393cd",
+        "scripts/library.py": "2f65ec070da23c788cc496f3dae3412d2f47d86effaa325802eb365335320286",
+        "scripts/revisions.py": "ca6ca73459b38887e2c65f9cd08985008eb586395c78f25dce4b8765add94a81",
+        "scripts/server.py": "58e8c81cd4c054dfd5c6f86c9452e2918861a4f6f606bc1dc2f0c579540e0366",
+    },
+    "find-discussion": V150["find-discussion"].copy(),
+}
+
 PYTHON = REPO / ".venv/Scripts/python.exe"
-if REPO.name == "component-166" and REPO.parent.name == "Codex-1.5.0":
+if REPO.name in {"component-166", "component-167"} and REPO.parent.name == "Codex-1.5.0":
     PYTHON = REPO.parent / ".venv/Scripts/python.exe"
 
 
@@ -253,28 +292,6 @@ def stage_config(staging, action, root, original):
     return file
 
 
-# Recognise only the exact, unchanged pre-1.6.6 manual components.
-V150 = {
-    "save-discussion": {
-        "SKILL.md": "0b87d8c1a0e46edb011a33d3a1150367a5215b8a2376dfe0a541a608942372d8",
-        "agents/openai.yaml": "3985bfdf4d92d6ba7b38e3cd3364206a1cfe9a7322a9e4ee5a7fc39dc5dda910",
-        "scripts/archive.py": "7adc355ff3f98f78ace19aa09839f0ae0dc8aa8b33fb03a6abb7cb89672e1b1c",
-        "scripts/associations.py": "57e37aecda513a51dd10b5ae5e11d63e49866ab874aebfc05c9c920f4a156a66",
-        "scripts/chatgpt_import.py": "866abb5d77a3dfc4e92623c3176bb0838121526bd260490505461254db55efc5",
-        "scripts/check_context.py": "8063c81b93938a93292dc5ea3a0a65cb21427db1591c522017d9a5724d595841",
-        "scripts/library.py": "5dd13886c39beb416e78fc8b8c841f344776d6c3384b69af5112e4ad2a6cbe98",
-        "scripts/revisions.py": "524072081144c525344938ff6ca7d223d2d2a2647cb4b2737bc7f3f9ba7a9ab9",
-        "scripts/sections.py": "803c08c34dc3a77f1e535299ad82ba6450fe727a503c243baaa0207553bec405",
-        "scripts/server.py": "2e650e9cbbee2bc3233dfbd107c6a2d9768da1ea61dd7fa3ab9fd5084c168255",
-        "scripts/topics.py": "12297ebbb11073533c815efba2448e7ea3ad108d0798b628b70ecc5cc318ac27"
-    },
-    "find-discussion": {
-        "SKILL.md": "175c2d0e085775fcb14fa40ea564ad3ea9ee6e5a5b1527a51a31b52d7caa3497",
-        "agents/openai.yaml": "e109f4eb6cd91154c2661868f009a847f3b13cf19221b269b041d186f9d6c967"
-    }
-}
-
-
 def plan(action, current):
     parent = HOME/"skills"
     require(not parent.is_symlink() and not parent.is_junction(), "Skill 安装目录是链接，已停止。")
@@ -292,18 +309,10 @@ def plan(action, current):
         return "backup-v02", V02, list(SKILLS)
     if matches(TARGET, current["save-discussion"]) and matches(parent/"find-discussion", V03_FIND):
         return "backup-v03", {"find-discussion": V03_FIND}, ["find-discussion"]
-    if all(matches(parent/name, files) for name, files in V150.items()):
-        return "backup-v150", V150, list(SKILLS)
-    if all(matches(parent/name, files) for name, files in V142.items()):
-        return "backup-v142", V142, list(SKILLS)
-    if all(matches(parent/name, files) for name, files in V141.items()):
-        return "backup-v141", V141, list(SKILLS)
-    if all(matches(parent/name, files) for name, files in V14.items()):
-        return "backup-v14", V14, list(SKILLS)
-    if all(matches(parent/name, files) for name, files in V13.items()):
-        return "backup-v13", V13, list(SKILLS)
-    if all(matches(parent/name, files) for name, files in V12.items()):
-        return "backup-v12", V12, list(SKILLS)
+    for backup, release in (("backup-v166", V166), ("backup-v150", V150), ("backup-v142", V142),
+                            ("backup-v141", V141), ("backup-v14", V14), ("backup-v13", V13), ("backup-v12", V12)):
+        if all(matches(parent/name, files) for name, files in release.items()):
+            return backup, release, list(SKILLS)
     if matches(TARGET, V11["save-discussion"]):
         for finder in (V11["find-discussion"], V03_FIND):
             if matches(parent/"find-discussion", finder):

@@ -89,10 +89,20 @@ class ManageTests(unittest.TestCase):
         self.config.write_bytes(OTHER + self.section())
         return snapshot(self.skills)
 
+    def test_bundle_paths_match_exact_skill_manifests(self):
+        paths = list(self.m.component_files())
+        self.assertEqual(paths[:3], [Path("manage.py"), Path("skill_status.py"), Path("requirements.txt")])
+        self.assertCountEqual(paths[3:], [Path("skills")/name/item
+                                          for name, files in self.m.V166.items() for item in files])
+        self.assertTrue(all((PROJECT/path).is_file() for path in paths))
+
     def test_historical_manifests(self):
-        # Hash the sorted LF-normalized sha256sum lines independently captured from
-        # git show d08bda0:<path> and d726baf:<path>. Tests need no Git executable.
+        # Freeze the sorted LF-normalized manifest lines, including the original
+        # 1.6.6 distribution and the first releases d08bda0 and d726baf.
         releases = (
+            (self.m.V166, "ac04244f5e5354743d7b28ac29db60e428ff0ae22473db3bf0f31d3ae4d88cbd"),
+            (self.m.V150, "2c183351cf36664e3ef1af5595665863f26ba758095169c8aa0c51bb63e269d3"),
+            (self.m.V142, "a8ccd9b3fe6dbd3b19e19a9f6e007f74bf4cbc2f0ba8709827be83c028fc431e"),
             (self.m.V141, "97cc63bd7ff07373a36e87c9509152420c22e9d05b78a92ef3ed7d785bafb110"),
             ({SAVE: self.m.V01}, "693cbfdbba4cf2a811cc8f7528798bd5d8a47a16f88f612b41e0a23e4f6e623f"),
             (self.m.V02, "8d68862b2b69df5b01da797bfc74f06ea790e9e630cfa723539e68cfb1b67ff6"),
@@ -195,6 +205,42 @@ class ManageTests(unittest.TestCase):
         self.assertTrue(self.m.identical())
         self.assertFalse(self.root.exists())
         self.command.assert_not_called()
+
+    def test_recent_upgrades_require_exact_pairs_and_preserve_originals(self):
+        for version in ("V142", "V150", "V166"):
+            with self.subTest(version=version):
+                release = {name: populate(self.skills/name, files, version)
+                           for name, files in getattr(self.m, version).items()}
+                setattr(self.m, version, release)
+                self.config.write_bytes(OTHER + self.section())
+                original = snapshot(self.skills)
+                file = self.skills/SAVE/"scripts/library.py"
+                file.write_bytes(b"personal change")
+                before = snapshot(self.home)
+                with self.assertRaises(SystemExit):
+                    self.run_action("install")
+                self.assertEqual(before, snapshot(self.home))
+                file.write_bytes(original[f"{SAVE}/scripts/library.py"])
+                self.run_action("install")
+                backup, = self.home.glob(f"discussion-backup-{version.lower()}-*")
+                self.assertEqual(snapshot(backup), original)
+                self.assertTrue(self.m.identical())
+                self.assertEqual(self.config.read_bytes(), OTHER + self.section())
+                self.assertFalse(self.root.exists())
+                self.run_action("remove")
+                self.assertEqual(snapshot(backup), original)
+
+    def test_managed_subdirectories_share_the_registered_interpreter(self):
+        managed = self.repo/"Codex-1.5.0"
+        for directory in ("component-166", "component-167", "other"):
+            path = managed/directory/"manage.py"
+            path.parent.mkdir(parents=True)
+            path.write_bytes((PROJECT/"manage.py").read_bytes())
+            spec = importlib.util.spec_from_file_location("manage", path)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            expected = path.parent if directory == "other" else managed
+            self.assertEqual(module.PYTHON, expected/".venv/Scripts/python.exe")
 
     def test_status_probe_skips_unverified_scripts_or_registration(self):
         for installed in (False, True):

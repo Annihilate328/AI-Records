@@ -36,7 +36,7 @@ class VersionTest(unittest.TestCase):
             self.assertIn('--mcp-version "<服务返回版本>"', instructions)
 
     def test_check_never_grants_or_creates_access(self):
-        for version in (VERSION, "1.4.0", "1.3.0", "1.5.0", "", None):
+        for version in (VERSION, "1.4.0", "1.3.0", "1.4.2", "", None):
             request = {"skill_version":version}
             result = handler("check_version", request, self.root, self.home)
             body = result.structuredContent

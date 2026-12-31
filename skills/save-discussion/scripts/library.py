@@ -87,11 +87,15 @@ def _check_folder(folder: Path):
     regular(folder, True)
 
 
-def candidates(root: Path, prefix: str = "") -> tuple[list[tuple[str, Path]], int]:
+def check_root(root: Path):
     if not root.is_absolute() or ".." in root.parts or str(root).startswith("\\\\"):
         raise Refused("资料库必须是本机绝对目录。")
+    _check_folder(root)
+
+
+def candidates(root: Path, prefix: str = "") -> tuple[list[tuple[str, Path]], int]:
     try:
-        _check_folder(root)
+        check_root(root)
     except FileNotFoundError:
         return [], 0
     files = []
@@ -333,7 +337,8 @@ def _check_duplicate(root, fingerprint):
 
 def import_record(root: Path, *, title: str, kind: str, tags: list[str], body: str, source: str,
                   date: str, fingerprint: str, parent: Document | None = None,
-                  revision_title: str = "", thread_hint: str = "", confirmed_gap: bool = False) -> Document:
+                  revision_title: str = "", thread_hint: str = "", confirmed_gap: bool = False,
+                  confirm_request=None) -> Document:
     """Publish a confirmed desktop preview. No external ID, location or verification is accepted."""
     from revisions import exclusive, history
 
@@ -388,6 +393,8 @@ def import_record(root: Path, *, title: str, kind: str, tags: list[str], body: s
             raise Refused("资料目录已变动，请重新选择。")
         verify_parent()
         parse(key, dest, data)
+        if confirm_request is not None:
+            confirm_request()
 
     with exclusive(root, "import"), (exclusive(root, parent.topic_id) if parent else nullcontext()):
         _check_duplicate(root, fingerprint)

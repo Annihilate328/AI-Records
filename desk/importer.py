@@ -44,7 +44,7 @@ class TargetPicker(QDialog):
         help_text.setWordWrap(True)
         layout.addWidget(help_text)
         self.search = QLineEdit()
-        self.search.setPlaceholderText("搜索标题、平台或最新记录编号")
+        self.search.setPlaceholderText("搜索主标题、平台、主记录或最新版编号")
         layout.addWidget(self.search)
         self.results = QListWidget()
         layout.addWidget(self.results,1)
@@ -59,18 +59,20 @@ class TargetPicker(QDialog):
         view = shelf.view
         self.candidates = sorted((chain[-1] for chain in shelf.groups.values()
                                   if portable.eligible(shelf,chain[-1],view)),
-                                 key=lambda d:d.date,reverse=True)
+                                 key=lambda d:view.latest(d.topic_id).date,reverse=True)
         for doc in self.candidates:
-            self.results.addItem(f"{doc.title}   ·   V{view.number(view.latest(doc.topic_id))}   ·   {doc.source or '来源未知'}   ·   {doc.record_id[:8]}")
+            latest = view.latest(doc.topic_id)
+            self.results.addItem(f"{doc.title}   ·   V{view.number(latest)}   ·   {doc.source or '来源未知'}   ·   {doc.record_id[:8]}")
             item = self.results.item(self.results.count()-1)
-            item.setToolTip(escape(item.text()))
+            item.setToolTip(escape(item.text()+" · 最新版 "+latest.record_id[:8]))
+            item.setData(Qt.UserRole,normalize(" ".join((doc.title,doc.source,doc.record_id,latest.record_id))))
         def filter_items(text):
             words = normalize(text).split()
             self.results.setCurrentRow(-1)
             count = 0
-            for i,doc in enumerate(self.candidates):
+            for i in range(self.results.count()):
                 item = self.results.item(i)
-                fields = normalize(doc.title+" "+doc.source+" "+doc.record_id)
+                fields = item.data(Qt.UserRole)
                 shown = all(term in fields for term in words)
                 item.setHidden(not shown)
                 count += shown
@@ -161,7 +163,7 @@ class Importer(QDialog):
         self.relation.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.relation.currentIndexChanged.connect(self.choose_relation)
         choices.addWidget(self.relation,1)
-        self.continue_button=btn("保存为新版本",lambda:self.relation.setCurrentIndex(1))
+        self.continue_button=btn("续存此主题",lambda:self.relation.setCurrentIndex(1))
         choices.addWidget(self.continue_button)
         self.compare=btn("查看差异",self.diff)
         choices.addWidget(self.compare)
@@ -234,6 +236,7 @@ class Importer(QDialog):
             text.setPlainText("\n".join(lines) or "正文一致，请核对标签和来源。")
         layout.addWidget(btn("返回预览",dialog.accept))
         dialog.exec()
+        dialog.deleteLater()
 
     def copy_prompt(self):
         QApplication.clipboard().setText(prompt())
@@ -334,17 +337,14 @@ class Importer(QDialog):
             self.preview.setPlainText("")
             return
         try:
-            packet = transfer.unwrap(text)
-            if packet.startswith("<!-- AR:"):
-                d, action = transfer.parse_packet(packet)
-            else:
-                d = portable.parse(text, self.fallback)
+            d = transfer.parse_import(text, self.fallback)
             selected = self.explicit
             if not selected and self.parent_choice:
                 previous = self.shelf.docs.get(self.parent_choice[0])
                 if previous and previous.digest==self.parent_choice[1] and previous.title==d.title:
                     selected = previous
-            self.copies, parents = portable.duplicates(self.shelf,d,target=selected)
+            matches = portable.duplicates(self.shelf,d,target=selected)
+            self.copies, parents = matches.copies, matches.parents
             if self.copies:
                 status = "这份内容已在资料库中。可以直接打开，无需重复保存。"
                 if self.explicit and self.shelf.view.owner(self.copies[0].topic_id)!=self.explicit.topic_id:
@@ -362,10 +362,9 @@ class Importer(QDialog):
                         raise ValueError("继续归档需要标准记录。请恢复有效格式或取消导入。")
                     parents = [portable.check_target(self.shelf,self.explicit,
                                                        self.target_stamps.get(self.explicit.record_id))]
-                hints = portable.hint_matches(self.shelf,d)
                 if parents:
                     view = self.shelf.view
-                    self.decision_title.setText("已选目标" if self.explicit else "可能是同一讨论" if hints else "发现同名资料")
+                    heading = "已选目标" if self.explicit else "可能是同一讨论" if matches.hints else "发现同名资料"
                     with QSignalBlocker(self.relation):
                         self.relation.addItem("另存为独立主题", None)
                         self.relation.setCurrentIndex(-1)
@@ -378,11 +377,20 @@ class Importer(QDialog):
                             self.relation.setItemData(self.relation.count()-1,escape(caption),Qt.ToolTipRole)
                             if self.parent_choice == (p.record_id, p.digest):
                                 self.relation.setCurrentIndex(self.relation.count()-1)
-                    self.continue_button.setVisible(len(parents)==1 and not self.explicit)
+                    single = len(parents)==1 and not self.explicit
+                    self.continue_button.setVisible(single)
+                    self.independent.setVisible(single)
+                    self.relation.setVisible(not single)
+                    self.decision_title.setText(heading)
+                    self.decision_title.setToolTip(escape(self.relation.itemText(1)) if single else "")
+                    if single:
+                        status = "候选主题   "+self.relation.itemText(1)+"\n"+status
                     self.decision.show()
-                    if hints:
-                        status = "对话标记仅供参考，请核对来源、目标和差异。"
+                    if matches.hints:
+                        status += "  对话标记仅供参考，请核对来源、目标和差异。"
                     status += "  续存保留历史，另存会创建独立主题。"
+                elif matches.same_title or matches.hints:
+                    status += "  找到相似资料，但无法直接续存，请先核对原件。"
                 if self.parent_choice and self.relation.currentData() is None:
                     status += "  原关联已失效，请确认是否另存为独立主题。"
                     self.parent_choice = None

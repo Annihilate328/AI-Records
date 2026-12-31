@@ -6,12 +6,14 @@ import shutil
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT/"skills/save-discussion/scripts")]
 from check_context import Refused
 from desk.shelf import Shelf, Stale
-from desk import reading
+from desk import exports, reading
 
 
 class ArchiveShelf(unittest.TestCase):
@@ -84,6 +86,51 @@ class ArchiveShelf(unittest.TestCase):
         path.unlink()
         self.s.refresh()
         self.assertIn(self.topic,self.s.broken)
+
+    def test_archive_read_once_and_backup_preserves_original_bytes(self):
+        note = self.root/"临时笔记.md"
+        note.write_bytes(b"\xef\xbb\xbf# Notes\r\n\r\ntext\r\n")
+        target = self.temp/"副本.zip"
+        opened = []
+        original = Path.open
+
+        def track(path, *args, **kwargs):
+            if path == self.first.path:
+                opened.append(path)
+            return original(path, *args, **kwargs)
+
+        with patch.object(Path, "open", track):
+            self.s.current(self.first)
+            self.assertEqual(len(opened), 1)
+            opened.clear()
+            count = exports.backup(self.s, target)
+            self.assertEqual(len(opened), 2)  # Forced refresh, then verified ZIP bytes.
+        originals = self.snapshot()
+        self.assertEqual(count, len(originals))
+        with ZipFile(target) as backup:
+            self.assertEqual({Path(p): backup.read(p) for p in backup.namelist()}, originals)
+
+    def test_changed_source_aborts_backup_and_removes_only_incomplete_copy(self):
+        target = self.temp/"副本.zip"
+        refresh = self.s.refresh
+
+        def change_after_scan(force):
+            refresh(force)
+            self.first.path.write_bytes(b"changed")
+
+        with patch.object(self.s, "refresh", change_after_scan), self.assertRaises(Refused):
+            exports.backup(self.s, target)
+        self.assertFalse(target.exists())
+        self.assertEqual(self.first.path.read_bytes(), b"changed")
+
+    def test_interrupted_markdown_export_removes_partial_file(self):
+        target = self.temp/"副本.md"
+        with self.assertRaises(OSError), exports._create(target) as stream:
+            stream.write(b"partial")
+            raise OSError("write interrupted")
+        self.assertFalse(target.exists())
+        exports.export(self.s, self.first, target)
+        self.assertEqual(target.read_bytes(), self.s.current(self.first).body.encode())
 
     def test_same_title_duplicate_and_hardlink(self):
         p = self.first.path

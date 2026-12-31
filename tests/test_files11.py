@@ -265,9 +265,8 @@ class FileTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows drive and stream rules")
     def test_mapped_drive_and_alternate_stream_paths(self):
         import ctypes
-        with patch.object(ctypes.windll.kernel32, "GetDriveTypeW", return_value=4):
-            with self.assertRaises(Refused):
-                files.scan(self.root)
+        with patch.object(ctypes.windll.kernel32, "GetDriveTypeW", return_value=4), self.assertRaises(Refused):
+            files.scan(self.root)
         with self.assertRaises(Refused):
             files.new(self.root, self.root/"folder:ads", "新建", "正文", [])
         with self.assertRaises(Refused):

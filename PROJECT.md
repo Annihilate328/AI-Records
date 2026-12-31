@@ -4,6 +4,12 @@
 
 **[使用与维护](README.md)** · [桌面使用指南](docs/desktop.md) · [正常归档](docs/example.md) · [长对话缺口示例](docs/partial-example.md)
 
+## V1.6.7 · 精简续存选择与组件管理
+
+[本版说明](docs/releases/v1.6.7/README.md) · [操作手册](docs/manual/README.md)
+
+统一候选匹配，修复取消后写入、跨窗口编辑、组合搜索与多批回收的边界问题。手动协议保留 1.5.0。拖放测试改用 QPointF 并校验小数坐标。
+
 ## V1.6.6 · 同一讨论的多次归档
 
 [正式版说明](docs/releases/v1.6.6/README.md) · [使用手册](docs/manual/README.md)

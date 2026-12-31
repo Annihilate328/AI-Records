@@ -4,7 +4,7 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QInputDialog, QMenu
 
 from check_context import Refused
-from desk import comparison, files11, reading, merging, conversation
+from desk import comparison, files11, reading, conversation, organize, trash_ui
 from desk.link_dialog import can_manage_links
 from desk.shelf import Stale, local
 from desk.widgets import icon
@@ -42,8 +42,11 @@ def copy_section(w, doc):
         w.notice("当前版本没有可复制的章节。")
         return
     choices = [f"{i+1:02}    {s.label[:60]}" for i, s in enumerate(sections)]
-    name, ok = QInputDialog.getItem(w, "复制指定章节", f"V{doc.version}  ·  选择章节", choices, 0, False)
+    version = conversation.marker(w.shelf.view, doc)
+    name, ok = QInputDialog.getItem(w, "复制指定章节", f"{version}  ·  选择章节", choices, 0, False)
     if ok and name in choices:
+        if w.pane.doc is not doc:
+            raise Stale
         w.shelf.current(doc)
         section = sections[choices.index(name)]
         w.copy(doc.body[section.start:section.end].strip())
@@ -55,25 +58,66 @@ def folder(w, doc):
 
 
 def manage_tags(w, doc):
-    current = w.shelf.view.labels(w.extra_tags,doc.topic_id)
+    view = w.shelf.view
+    original = w.prefs.get("extra_tags", {})
+    current = view.labels(original, doc.topic_id)
     value, ok = QInputDialog.getText(w, "管理标签",
         "本机附加标签适用于这个主题的所有版本。用逗号分隔，留空可清除。\n"
         "原件中的标签会保留，附加标签仅保存在本机设置中。", text="，".join(current))
     if not ok:
         return
     tags = files11._tags(value)
-    w.shelf.current(doc)
-    updated = dict(w.extra_tags)
     if current == tags:
         return
-    for topic in w.shelf.view.members(doc.topic_id):
-        updated.pop(topic, None)
-    if tags:
-        updated[w.shelf.view.owner(doc.topic_id)] = tags
+    if w.pane.doc is not doc or w.shelf.view is not view or w.prefs.get("extra_tags", {}) != original:
+        w.notice("资料或标签已变化，请刷新后再整理。")
+        return
+    w.shelf.current(doc)
+    updated = organize.replace_tags(view, original, doc.topic_id, tags)
     w.prefs.set("extra_tags", updated)
     w.update_tags()
     w.list_notes(keep=True)
     w.notice("本机标签已更新，原件未改动。")
+
+
+def guarded(w, doc, slot):
+    """Keep a menu action bound to the record shown when it was opened."""
+    if isinstance(slot, list):
+        return [(item[0], guarded(w, doc, item[1])) if item else None for item in slot]
+    shelf = w.shelf
+
+    def invoke():
+        try:
+            if w.shelf is not shelf or w.pane.doc is not doc:
+                raise Stale
+            shelf.current(doc)
+            slot()
+        except Stale:
+            w.notice("原件已变化，请刷新后再操作。")
+        except (ValueError, OSError, Refused, RecursionError, OverflowError) as exc:
+            w.notice(str(exc) or "无法完成操作，请检查文件。")
+
+    return invoke
+
+
+def project_entries(w, doc):
+    entries = [("新建专题并加入…", w.add_project)]
+    for name, ids in w.projects().items():
+        member = w.shelf.view.contains(ids, doc.topic_id)
+        entries.append((("从专题移除    " if member else "加入    ")+name,
+                        lambda key=name, add=not member: w.project_toggle(key, doc, add)))
+    return entries
+
+
+def merge_entries(w, doc):
+    if w.demo:
+        return []
+    entries = []
+    if w.pane.can_collect():
+        entries.append(("合并记录…", lambda: conversation.join(w, doc)))
+    if w.shelf.view.linked(doc.topic_id):
+        entries.append(("管理合并…", lambda: conversation.join(w, doc, True)))
+    return entries
 
 
 def note_menu(w):
@@ -90,17 +134,7 @@ def note_menu(w):
         action = parent.addAction(icon(symbol, w.dark), text.replace("&", "&&"))
         action.setEnabled(enabled)
 
-        def invoke():
-            try:
-                if w.shelf is not shelf or pane.doc is not doc:
-                    raise Stale
-                shelf.current(doc)
-                slot()
-            except Stale:
-                w.notice("原件已变化，请刷新后再操作。")
-            except (ValueError, OSError, Refused, RecursionError, OverflowError) as exc:
-                w.notice(str(exc) or "无法完成操作，请检查文件。")
-        action.triggered.connect(invoke)
+        action.triggered.connect(guarded(w, doc, slot))
         return action
 
     if doc.scope in ("本地笔记","外部导入") and not w.demo:
@@ -128,21 +162,15 @@ def note_menu(w):
     if local(doc) and not doc.portable:
         add(menu, "导出正文为 Markdown", "import", w.export)
     menu.addSeparator()
-    if not w.demo:
-        if merging.eligible(shelf, shelf.view.owner(doc.topic_id)) and not shelf.view.issues:
-            add(menu, "合并记录…", "add", lambda: conversation.join(w,doc))
-        if shelf.view.linked(doc.topic_id):
-            add(menu, "管理合并…", "folder", lambda: conversation.join(w,doc,True))
+    for label, callback in merge_entries(w, doc):
+        add(menu, label, "folder", callback)
     add(menu, "整理资料…", "tag", w.edit_record)
     if w.project:
         add(menu, "移出当前专题", "folder", lambda key=w.project: w.project_toggle(key,doc,False))
     projects = menu.addMenu(icon("folder", w.dark), "加入专题")
-    add(projects, "新建专题并加入…", "add", w.add_project)
-    for name, ids in w.projects().items():
-        add(projects, ("从专题移除    " if shelf.view.contains(ids,doc.topic_id) else "加入    ")+name,
-            "folder", lambda key=name,add=not shelf.view.contains(ids,doc.topic_id): w.project_toggle(key,doc,add))
+    for i, (label, callback) in enumerate(project_entries(w, doc)):
+        add(projects, label, "folder" if i else "add", callback)
     add(menu, "管理标签…", "tag", lambda: manage_tags(w, doc))
-    from desk import trash_ui
     if not w.demo:
         menu.addSeparator()
         for label, callback in trash_ui.entries(w, doc):

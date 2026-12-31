@@ -259,7 +259,9 @@ def _edit(shelf, main, others, mode, expected):
         for topic in sorted(ids):
             stack.enter_context(exclusive(root, topic))
         shelf.refresh(True)
-        view = View(shelf, rows)
+        view = shelf.view
+        if view.issues or view._snapshot != preview._snapshot:
+            raise Refused("核对原件时合并关系已变化，请刷新后重试。")
         for doc in selection:
             topic = doc.topic_id
             if not eligible(shelf, topic):

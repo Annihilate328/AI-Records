@@ -1,6 +1,5 @@
 """Explicit writes only. Keep the editor and draft open on any validation failure."""
 from pathlib import Path
-import re
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -22,7 +21,9 @@ def tell(parent, title, detail, confirm=False):
     if confirm:
         msg.setDefaultButton(msg.addButton("取消", QMessageBox.RejectRole))
     msg.exec()
-    return msg.clickedButton() is yes
+    confirmed = msg.clickedButton() is yes
+    msg.deleteLater()
+    return confirmed
 
 
 class Editor(QDialog):
@@ -130,7 +131,7 @@ class Editor(QDialog):
             if self.base:
                 self.saved = files11.revise(self.root, self.base, text, self.change.text().strip() or "修订正文")
             else:
-                tags = [s.strip() for s in re.split("[,，;；]", self.tags.text()) if s.strip()]
+                tags = files11._tags(self.tags.text())
                 self.saved = files11.new(self.root, self.destination(), self.title.text(), text, tags)
         except (OSError, ValueError, Refused, RecursionError, OverflowError) as exc:
             tell(self, "保存未完成", str(exc) or "请检查文件格式和目录权限。")

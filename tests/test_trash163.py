@@ -1,5 +1,6 @@
 """Synthetic libraries only. Exercise both Qt entry points and disk behavior."""
 from pathlib import Path
+import json
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -12,8 +13,6 @@ from PySide6.QtCore import QTimer, Qt
 from PySide6.QtWidgets import QApplication, QListWidget, QPushButton
 from desk import files11, trash, trash_ui
 from desk.window import Window, Preferences
-from desk.shelf import Shelf
-from check_context import Refused
 from associations import list_links
 
 
@@ -85,6 +84,25 @@ class TrashTests(unittest.TestCase):
             trash.finish(self.root,key,trash.read_batch(self.root,key))
         self.check_originals()
 
+    def test_rollback_restores_other_originals_even_when_one_path_is_occupied(self):
+        move = trash.move
+
+        def conflict(src, dst):
+            if src == self.a.path:
+                self.b.path.write_bytes(b"replacement")
+                raise PermissionError
+            move(src, dst)
+
+        with patch.object(trash, "move", conflict), self.assertRaises(ValueError):
+            trash.recycle(self.root, [self.c, self.b, self.a])
+        key, = trash.batches(self.root)
+        folder = self.root/trash.BIN/key
+        self.assertTrue((folder/trash.META).exists())
+        self.assertEqual((folder/"1.bin").read_bytes(), self.originals[self.b.path])
+        self.assertEqual(self.b.path.read_bytes(), b"replacement")
+        self.assertEqual(self.c.path.read_bytes(), self.originals[self.c.path])
+        self.assertEqual(self.a.path.read_bytes(), self.originals[self.a.path])
+
     def test_tampered(self):
         key = trash.recycle(self.root,[self.c])
         batch = trash.read_batch(self.root,key)
@@ -93,11 +111,31 @@ class TrashTests(unittest.TestCase):
         for purge in (True,False):
             with self.assertRaises(ValueError):
                 trash.finish(self.root,key,batch,purge)
-        import json
         batch["files"][0]["path"]="../escape.md"
         (folder/trash.META).write_text(json.dumps(batch),"utf8")
         with self.assertRaises(ValueError):
             trash.read_batch(self.root,key)
+
+    def test_manifest_write_failure_leaves_no_phantom_batch(self):
+        with patch("desk.trash.os.fsync", side_effect=OSError), self.assertRaises(OSError):
+            trash.recycle(self.root, [self.c])
+        self.check_originals()
+        self.assertEqual(trash.batches(self.root), [])
+
+    def test_missing_parent_in_later_batch_blocks_permanent_deletion(self):
+        child = trash.recycle(self.root, [self.c])
+        parent = trash.recycle(self.root, [self.b])
+        metadata = self.root/trash.BIN/child/trash.META
+        partial = trash.read_batch(self.root, child)
+        del partial["files"][0]["parent"]
+        metadata.write_text(json.dumps(partial), encoding="utf8")
+        with self.assertRaises(ValueError):
+            trash.finish(self.root, parent, trash.read_batch(self.root, parent), purge=True)
+        for key, doc in ((parent, self.b), (child, self.c)):
+            self.assertEqual((self.root/trash.BIN/key/"0.bin").read_bytes(), self.originals[doc.path])
+        for key in (parent, child):
+            trash.finish(self.root, key, trash.read_batch(self.root, key))
+        self.check_originals()
 
     def test_stale(self):
         self.other.path.write_text("外部更新","utf8")

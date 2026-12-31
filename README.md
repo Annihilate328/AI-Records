@@ -9,17 +9,19 @@
 
 <p align="center">在原对话里让 AI 整理，复制一次结果，保存到自己的电脑。<br>以后可以离线搜索、对比版本，也可以用其他编辑器打开原件。</p>
 
-<p align="center"><strong>Windows x64 · V1.6.6 · 文件版本 1.6.6.0</strong></p>
+<p align="center"><strong>Windows x64 · V1.6.7 · 文件版本 1.6.7.0</strong></p>
 
-<p align="center"><a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-Setup-v1.6.6-Windows-x64.exe"><strong>下载 Windows 安装版</strong></a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-Desktop-v1.6.6-Windows-x64.exe">免安装版</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-v1.6.6-Windows-x64.zip">完整离线包</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-Manual-v1.6.6-zh-CN.pdf">中文手册 PDF</a></p>
+<p align="center"><a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-Setup-v1.6.7-Windows-x64.exe"><strong>下载 Windows 安装版</strong></a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-Desktop-v1.6.7-Windows-x64.exe">免安装版</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-v1.6.7-Windows-x64.zip">完整离线包</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-Manual-v1.6.7-zh-CN.pdf">中文手册 PDF</a></p>
 
-<p align="center"><a href="docs/manual/README.md">分章手册</a>　·　<a href="docs/releases/v1.6.6/README.md">本版变化</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/tag/v1.6.6">GitHub Release</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-v1.6.6-source.zip">源码包</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/SHA256SUMS.txt">SHA-256 校验值</a></p>
+<p align="center"><a href="docs/manual/README.md">分章手册</a>　·　<a href="docs/releases/v1.6.7/README.md">本版变化</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/tag/v1.6.7">GitHub Release</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-v1.6.7-source.zip">源码包</a>　·　<a href="https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/SHA256SUMS.txt">SHA-256 校验值</a></p>
+
+**已有资料库**　升级前退出程序，备份整个资料库目录。安装后打开原库即可。V1.6.7 简化了续存选择，修复了合并记录的组合搜索和多批恢复问题。
 
 **第一次使用**　下载上方安装版，选好程序目录，再为 Markdown 单独选一个资料库。日常归档不需要安装 Python 或 Codex。
 
 **旧版升级**　先备份资料库并退出旧版，用安装器选择原目录。装过 Codex 技能的用户，请一并更新[配套组件](docs/codex.md)，再用技能处理已合并的主题。
 
-**先试合并和续存**　[下载独立练习版](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.6/AI-Records-Practice-v1.6.6.exe)，保留文件名 `AI-Records-Practice-v1.6.6.exe`，在可写文件夹中打开。它会在旁边创建「练习空间」，内含两条虚构记录，设置和资料与正式版分开。[跟着示例练习](docs/manual/install.md#独立练习入口)
+**先试合并和续存**　[下载独立练习版](https://github.com/Annihilate328/AI-Records/releases/download/v1.6.7/AI-Records-Practice-v1.6.7.exe)，保留文件名 `AI-Records-Practice-v1.6.7.exe`，在可写文件夹中打开。它会在旁边创建「练习空间」，内含两条虚构记录，设置和资料与正式版分开。[跟着示例练习](docs/manual/install.md#独立练习入口)
 
 ![通勤阅读计划续存到 V2，右侧可继续归档或继续讨论](docs/releases/v1.6.6/continue.png)
 
@@ -97,7 +99,7 @@
 | 这次的内容 | 选择 | 保存结果 |
 | --- | --- | --- |
 | 和上次完全相同 | 直接打开已有记录 | 保留一份 |
-| 同一份配方，水温有调整 | 「查看差异」→「保存为新版本」→「保存新版本」 | 两版都能查到 |
+| 同一份配方，水温有调整 | 「查看差异」→「续存此主题」→「保存新版本」 | 两版都能查到 |
 | 标题相同，实际是另一款咖啡 | 「另存为独立主题」→「确认另存」 | 两个主题分别管理 |
 
 若出现多个同名候选，先按编号和版本核对目标。拿不准时可以取消，原文件保持不变。
@@ -105,7 +107,7 @@
 <details>
 <summary>查看同名记录的保存选项</summary>
 
-![对照已有记录，选择续存或另存](docs/releases/v1.6.2/choice.png)
+![对照已有记录，选择续存或另存](docs/releases/v1.6.7/choice.png)
 
 </details>
 
@@ -224,7 +226,7 @@
 <details>
 <summary>安装位置、离线包、校验、升级与卸载</summary>
 
-在右上角「… → 关于 AI Records」核对 V1.6.6 和文件版本 1.6.6.0。请使用配套安装器，避免直接替换安装目录中的单个 EXE。
+在右上角「… → 关于 AI Records」核对 V1.6.7 和文件版本 1.6.7.0。请使用配套安装器，避免直接替换安装目录中的单个 EXE。
 
 安装器只为当前用户安装。默认程序目录为 `%LOCALAPPDATA%\Programs\AI Records`，可改到其他本机固定磁盘。升级前先备份资料库、退出旧版，选择原安装位置。
 
@@ -233,7 +235,7 @@
 当前安装器未签名。下载后可在 PowerShell 运行以下命令，并与同版 `SHA256SUMS.txt` 对照。
 
 ```powershell
-Get-FileHash .\AI-Records-Setup-v1.6.6-Windows-x64.exe -Algorithm SHA256
+Get-FileHash .\AI-Records-Setup-v1.6.7-Windows-x64.exe -Algorithm SHA256
 ```
 
 卸载前若不再使用 Codex 技能，先从集成面板移除。安装版可从 Windows「设置 → 应用 → 安装的应用」卸载，免安装版退出后移走 EXE 即可。资料库和偏好会保留。
